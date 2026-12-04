@@ -35,7 +35,7 @@
           '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }
           { name = "SPIFamily.kext"; dir = "SPIFamily"; headerTargets = true; arches = x86; }
           { name = "IntelLPSSSPI.kext"; dir = "IntelLPSSSPI"; headers = [ "IOPCIFamily" "SPIFamily" ]; arches = x86; }
-          { name = "AppleSPITopcase.kext"; dir = "AppleSPITopcase"; headers = [ "SPIFamily" ]; arches = x86; }'
+          { name = "AppleSPITopcase.kext"; dir = "AppleSPITopcase"; headers = [ "SPIFamily" "IOHIDFamily" ]; arches = x86; }'
       '';
 
       puredarwinFrom = src: (import "${src}/flake.nix").outputs {

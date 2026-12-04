@@ -4,10 +4,7 @@
 #ifndef NYG_SPI_H
 #define NYG_SPI_H
 
-#include <IOKit/IOMessage.h>
-
 #define kNygACPIEvaluate            "NygACPIEvaluate"
-#define kNygACPINotifyMessage       iokit_vendor_specific_msg(0x5350)
 
 #define kNygSPIControllerADR        "spi-controller-adr"
 #define kNygSPIChipSelect           "spi-chip-select"

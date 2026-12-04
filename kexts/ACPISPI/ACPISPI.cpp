@@ -7,13 +7,15 @@
 extern "C" {
 #include <uacpi/uacpi.h>
 #include <uacpi/namespace.h>
-#include <uacpi/notify.h>
 #include <uacpi/resources.h>
 #include <uacpi/types.h>
 #include <uacpi/utilities.h>
 }
 
 #include "NygSPI.h"
+#include "PDACPIPlatformExpert.h"
+
+enum { kInterruptLevel = 0x01, kInterruptActiveLow = 0x02, kInterruptShareable = 0x04 };
 
 class NygACPISPIDevice : public IOService {
     OSDeclareDefaultStructors(NygACPISPIDevice);
@@ -37,9 +39,10 @@ struct SPIConnection {
     UInt8 wordSize;
     bool haveInterrupt;
     UInt32 interrupt;
+    UInt32 interruptFlags;
 };
 
-static IOService *sExpert;
+static PDACPIPlatformExpert *sExpert;
 
 IOReturn
 NygACPISPIDevice::callPlatformFunction(const OSSymbol *function, bool waitForFunction, void *param1,
@@ -95,19 +98,14 @@ readResource(void *user, uacpi_resource *res)
         c->mode = (spi->polarity == UACPI_SPI_START_HIGH ? 2 : 0) | (spi->phase == UACPI_SPI_PHASE_SECOND ? 1 : 0);
     } else if (res->type == UACPI_RESOURCE_TYPE_EXTENDED_IRQ && !c->haveInterrupt &&
                res->extended_irq.num_irqs > 0) {
+        const uacpi_resource_extended_irq *irq = &res->extended_irq;
         c->haveInterrupt = true;
-        c->interrupt = res->extended_irq.irqs[0];
+        c->interrupt = irq->irqs[0];
+        c->interruptFlags = (irq->triggering == UACPI_TRIGGERING_LEVEL ? kInterruptLevel : 0) |
+                            (irq->polarity == UACPI_POLARITY_ACTIVE_LOW ? kInterruptActiveLow : 0) |
+                            (irq->sharing == UACPI_SHARED ? kInterruptShareable : 0);
     }
     return UACPI_ITERATION_DECISION_CONTINUE;
-}
-
-static uacpi_status
-notify(uacpi_handle context, uacpi_namespace_node *, uacpi_u64 value)
-{
-    NygACPISPIDevice *dev = (NygACPISPIDevice *)context;
-
-    dev->messageClients(kNygACPINotifyMessage, (void *)(uintptr_t)value);
-    return UACPI_STATUS_OK;
 }
 
 static void
@@ -116,7 +114,6 @@ publish(uacpi_namespace_node *node, const char *path)
     SPIConnection c;
     uacpi_u32 sta = 0;
     uacpi_u64 adr = 0;
-    uacpi_u64 gpe = 0;
     uacpi_namespace_node *controller = UACPI_NULL;
     uacpi_id_string *hid = UACPI_NULL;
 
@@ -151,19 +148,14 @@ publish(uacpi_namespace_node *node, const char *path)
     dev->setProperty(kNygSPIFrequency, c.frequency, 32);
     dev->setProperty(kNygSPIMode, c.mode, 32);
     dev->setProperty(kNygSPIWordSize, c.wordSize, 32);
-    bool haveGpe = uacpi_eval_simple_integer(node, "_GPE", &gpe) == UACPI_STATUS_OK;
-    if (haveGpe) {
-        dev->setProperty("gpe", gpe, 32);
-    }
     if (c.haveInterrupt) {
-        dev->setProperty("interrupt", c.interrupt, 32);
+        sExpert->setNubInterruptVector(dev, c.interrupt, c.interruptFlags);
     }
     if (dev->attach(sExpert)) {
-        uacpi_install_notify_handler(node, notify, dev);
         dev->registerService();
-        IOLog("ACPISPI: %s on %s (_ADR 0x%llx), chip select %u, %u Hz, mode %u, %u-bit, gpe %d, interrupt %d\n",
+        IOLog("ACPISPI: %s on %s (_ADR 0x%llx), chip select %u, %u Hz, mode %u, %u-bit, interrupt %d flags 0x%x\n",
               path, c.controller, adr, c.chipSelect, c.frequency, c.mode, c.wordSize,
-              haveGpe ? (int)gpe : -1, c.haveInterrupt ? (int)c.interrupt : -1);
+              c.haveInterrupt ? (int)c.interrupt : -1, c.interruptFlags);
     }
     dev->release();
 }
@@ -181,6 +173,9 @@ found(void *, uacpi_namespace_node *node, uacpi_u32)
 void
 nyg_acpi_publish_spi(IOService *expert)
 {
-    sExpert = expert;
+    sExpert = OSDynamicCast(PDACPIPlatformExpert, expert);
+    if (sExpert == NULL) {
+        return;
+    }
     uacpi_find_devices("APP000D", found, UACPI_NULL);
 }

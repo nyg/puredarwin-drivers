@@ -5,9 +5,12 @@
 
 #include <IOKit/IOLib.h>
 
+#include "PDHIDEventQueue.h"
+
 OSDefineMetaClassAndStructors(NygAppleSPITopcase, IOService);
 
 enum {
+    kDirectionIdle = 0x00,
     kDirectionFromDevice = 0x20,
     kDirectionFromHost = 0x40,
     kDirectionNothing = 0x80,
@@ -17,6 +20,7 @@ enum {
     kInfoDevice = 0x01,
     kInfoInterface = 0x02,
     kInfoDescriptor = 0x10,
+    kKeyboardLEDReport = 0x01,
 };
 
 struct __attribute__((packed)) TopcasePacket {
@@ -67,11 +71,14 @@ static_assert(sizeof(TopcasePacket) == 256, "a topcase packet is 256 bytes");
 
 static const UInt8 kBooted[4] = { 0xa0, 0x80, 0x00, 0x00 };
 static const UInt8 kWriteAccepted[4] = { 0xac, 0x27, 0x68, 0xd5 };
+static const UInt16 kInfoResponseLength = 0x200;
 static const UInt32 kTransferPauseUs = 100;
 static const UInt32 kSelectDelayUs = 10;
-static const UInt32 kTrackpadMessagesLogged = 40;
-static const UInt32 kIdlePollMs = 100;
+static const UInt32 kIdlePollMs = 20;
 static const UInt32 kBusyPollMs = 8;
+static const UInt32 kDrainMax = 16;
+static const UInt32 kStormLimit = 50;
+static const UInt32 kUnknownMessagesLogged = 20;
 
 static UInt16
 infoType(UInt8 info)
@@ -83,6 +90,12 @@ static UInt16
 reportType(UInt8 device)
 {
     return (UInt16)((device << 8) | 0x10);
+}
+
+static UInt16
+setReportType(UInt8 device, UInt8 report)
+{
+    return (UInt16)((report << 8) | 0x50 | device);
 }
 
 static UInt16
@@ -109,6 +122,18 @@ readNumber(IOService *service, const char *key, UInt32 *out)
     }
     *out = number->unsigned32BitValue();
     return true;
+}
+
+static void
+copyString(char *to, UInt32 size, const UInt8 *payload, UInt32 payloadSize, UInt16 offset, UInt16 length)
+{
+    UInt32 count = length < size - 1 ? length : size - 1;
+
+    if ((UInt32)offset + length > payloadSize) {
+        count = 0;
+    }
+    memcpy(to, payload + offset, count);
+    to[count] = '\0';
 }
 
 bool
@@ -149,12 +174,12 @@ NygAppleSPITopcase::start(IOService *provider)
         IOLog("AppleSPITopcase: controller refused %u Hz, mode %u, %u-bit\n", frequency, mode, wordSize);
         return false;
     }
-    IOLog("AppleSPITopcase: %s on controller _ADR 0x%x, chip select %u, %u Hz, mode %u, %u-bit\n",
-          provider->getName(), adr, chipSelect, frequency, mode, wordSize);
 
     fWorkLoop = IOWorkLoop::workLoop();
     fTimer = IOTimerEventSource::timerEventSource(this, &NygAppleSPITopcase::timerFired);
-    if (fWorkLoop == NULL || fTimer == NULL || fWorkLoop->addEventSource(fTimer) != kIOReturnSuccess) {
+    fGate = IOCommandGate::commandGate(this);
+    if (fWorkLoop == NULL || fTimer == NULL || fGate == NULL || fWorkLoop->addEventSource(fTimer) != kIOReturnSuccess ||
+        fWorkLoop->addEventSource(fGate) != kIOReturnSuccess) {
         return false;
     }
     fTimer->setTimeoutMS(1);
@@ -164,10 +189,21 @@ NygAppleSPITopcase::start(IOService *provider)
 void
 NygAppleSPITopcase::stop(IOService *provider)
 {
-    if (fTimer != NULL) {
-        fTimer->cancelTimeout();
-        if (fWorkLoop != NULL) {
+    if (fLEDHandler) {
+        PDHIDUnregisterLEDHandler(&NygAppleSPITopcase::ledsChanged, this);
+        fLEDHandler = false;
+    }
+    if (fWorkLoop != NULL) {
+        if (fInterrupt != NULL) {
+            fInterrupt->disable();
+            fWorkLoop->removeEventSource(fInterrupt);
+        }
+        if (fTimer != NULL) {
+            fTimer->cancelTimeout();
             fWorkLoop->removeEventSource(fTimer);
+        }
+        if (fGate != NULL) {
+            fWorkLoop->removeEventSource(fGate);
         }
     }
     IOService::stop(provider);
@@ -176,45 +212,91 @@ NygAppleSPITopcase::stop(IOService *provider)
 void
 NygAppleSPITopcase::free(void)
 {
+    for (int i = 0; i < kInterfaces; i++) {
+        OSSafeReleaseNULL(fInterfaces[i].hid);
+    }
+    OSSafeReleaseNULL(fInterrupt);
+    OSSafeReleaseNULL(fGate);
     OSSafeReleaseNULL(fTimer);
     OSSafeReleaseNULL(fWorkLoop);
     OSSafeReleaseNULL(fController);
     IOService::free();
 }
 
-IOReturn
-NygAppleSPITopcase::message(UInt32 type, IOService *provider, void *argument)
+IOWorkLoop *
+NygAppleSPITopcase::getWorkLoop(void) const
 {
-    if (type != kNygACPINotifyMessage) {
-        return IOService::message(type, provider, argument);
-    }
-    fNotifies++;
-    if (fNotifies <= 5 || fNotifies % 1000 == 0) {
-        IOLog("AppleSPITopcase: notify 0x%lx, %u so far\n", (unsigned long)(uintptr_t)argument, fNotifies);
-    }
-    if (fUp && fTimer != NULL) {
-        fTimer->setTimeoutUS(1);
-    }
-    return kIOReturnSuccess;
+    return fWorkLoop;
 }
 
 void
 NygAppleSPITopcase::timerFired(OSObject *owner, IOTimerEventSource *sender)
 {
     NygAppleSPITopcase *self = OSDynamicCast(NygAppleSPITopcase, owner);
-    UInt32 packets = 0;
 
     if (self == NULL) {
         return;
     }
     if (!self->fUp) {
-        self->bringUp();
         self->fUp = true;
+        self->bringUp();
+        self->publishDevices();
+        if (self->startInterrupt()) {
+            return;
+        }
+        self->fPolling = true;
+        IOLog("AppleSPITopcase: polling every %u ms\n", kIdlePollMs);
     }
-    while (packets < 16 && self->readPacket() == kReadPacket) {
-        packets++;
+    if (self->fPolling) {
+        sender->setTimeoutMS(self->drain() > 0 ? kBusyPollMs : kIdlePollMs);
     }
-    sender->setTimeoutMS(packets > 0 ? kBusyPollMs : kIdlePollMs);
+}
+
+void
+NygAppleSPITopcase::interruptOccurred(OSObject *owner, IOInterruptEventSource *sender, int)
+{
+    NygAppleSPITopcase *self = OSDynamicCast(NygAppleSPITopcase, owner);
+
+    if (self == NULL) {
+        return;
+    }
+    UInt32 packets = self->drain();
+    self->evaluate("CLRB", NULL, NULL);
+    if (packets > 0) {
+        self->fEmptyInterrupts = 0;
+        return;
+    }
+    if (++self->fEmptyInterrupts < kStormLimit) {
+        return;
+    }
+    IOLog("AppleSPITopcase: %u interrupts in a row without data, polling instead\n", self->fEmptyInterrupts);
+    sender->disable();
+    self->fPolling = true;
+    self->fTimer->setTimeoutMS(1);
+}
+
+void
+NygAppleSPITopcase::ledsChanged(void *target, UInt8 leds)
+{
+    NygAppleSPITopcase *self = (NygAppleSPITopcase *)target;
+
+    self->fGate->runAction(&NygAppleSPITopcase::setLEDs, &leds);
+}
+
+IOReturn
+NygAppleSPITopcase::setLEDs(OSObject *owner, void *leds, void *, void *, void *)
+{
+    NygAppleSPITopcase *self = OSDynamicCast(NygAppleSPITopcase, owner);
+    const UInt8 report[2] = { kKeyboardLEDReport, (UInt8)(*(const UInt8 *)leds & 0x1f) };
+
+    if (self == NULL) {
+        return kIOReturnBadArgument;
+    }
+    if (!self->send(kDeviceKeyboard, setReportType(kDeviceKeyboard, kKeyboardLEDReport), 0, report, sizeof(report),
+                    sizeof(report))) {
+        return kIOReturnIOError;
+    }
+    return kIOReturnSuccess;
 }
 
 bool
@@ -231,10 +313,7 @@ NygAppleSPITopcase::bringUp(void)
     const UInt64 off = 0;
     const UInt64 on = 1;
 
-    if (evaluate("SIST", NULL, &linkOn)) {
-        IOLog("AppleSPITopcase: SIST %llu\n", linkOn);
-    }
-    if (linkOn != 0) {
+    if (evaluate("SIST", NULL, &linkOn) && linkOn != 0) {
         evaluate("SIEN", &off, NULL);
         IOSleep(1);
     }
@@ -245,37 +324,112 @@ NygAppleSPITopcase::bringUp(void)
             IOSleep(10);
         }
     }
-    IOLog("AppleSPITopcase: %s\n", fBooted ? "boot packet received" : "no boot packet in 1 s");
+    if (!fBooted) {
+        IOLog("AppleSPITopcase: no boot packet in 1 s\n");
+    }
 
     IOSleep(2);
-    for (int packets = 0; packets < 16 && readPacket() == kReadPacket; packets++) {
-    }
-    request(infoType(kInfoDevice), kInfoDevice);
+    drain();
+    send(kDeviceInfo, infoType(kInfoDevice), kInfoDevice, NULL, 0, kInfoResponseLength);
     for (UInt8 device = kDeviceKeyboard; device <= kDeviceTrackpad; device++) {
-        request(infoType(kInfoInterface), device);
-        request(infoType(kInfoDescriptor), device);
+        send(kDeviceInfo, infoType(kInfoInterface), device, NULL, 0, kInfoResponseLength);
+        send(kDeviceInfo, infoType(kInfoDescriptor), device, NULL, 0, kInfoResponseLength);
+    }
+}
+
+void
+NygAppleSPITopcase::publishDevices(void)
+{
+    for (UInt8 device = kDeviceKeyboard; device <= kDeviceTrackpad; device++) {
+        Interface *iface = interfaceFor(device);
+        if (iface->descriptorLength == 0) {
+            IOLog("AppleSPITopcase: device %u has no report descriptor\n", device);
+            continue;
+        }
+        NygAppleSPITopcaseHID *hid = NygAppleSPITopcaseHID::withInterface(device, iface->country, iface->descriptor,
+                                                                          iface->descriptorLength, &fInfo);
+        if (hid == NULL || !hid->attach(this)) {
+            OSSafeReleaseNULL(hid);
+            continue;
+        }
+        if (!hid->start(this)) {
+            IOLog("AppleSPITopcase: device %u did not start as a HID device\n", device);
+            hid->detach(this);
+            hid->release();
+            continue;
+        }
+        iface->hid = hid;
+        IOLog("AppleSPITopcase: device %u \"%s\" published\n", device, iface->name);
+    }
+    if (interfaceFor(kDeviceKeyboard)->hid != NULL) {
+        PDHIDPublishKeyboardDevice();
+        fLEDHandler = PDHIDRegisterLEDHandler(&NygAppleSPITopcase::ledsChanged, this);
+    }
+    if (interfaceFor(kDeviceTrackpad)->hid != NULL) {
+        PDHIDPublishMouseDevice();
     }
 }
 
 bool
-NygAppleSPITopcase::request(UInt16 type, UInt8 argument)
+NygAppleSPITopcase::startInterrupt(void)
+{
+    IOService *provider = getProvider();
+
+    if (provider->getProperty("IOInterruptSpecifiers") == NULL) {
+        IOLog("AppleSPITopcase: %s has no interrupt\n", provider->getName());
+        return false;
+    }
+    fInterrupt = IOInterruptEventSource::interruptEventSource(this, &NygAppleSPITopcase::interruptOccurred, provider, 0);
+    if (fInterrupt == NULL || fWorkLoop->addEventSource(fInterrupt) != kIOReturnSuccess) {
+        OSSafeReleaseNULL(fInterrupt);
+        IOLog("AppleSPITopcase: interrupt setup failed\n");
+        return false;
+    }
+    drain();
+    evaluate("CLRB", NULL, NULL);
+    fInterrupt->enable();
+    IOLog("AppleSPITopcase: reading on interrupt\n");
+    return true;
+}
+
+UInt32
+NygAppleSPITopcase::drain(void)
+{
+    UInt32 packets = 0;
+
+    while (packets < kDrainMax && readPacket() == kReadPacket) {
+        packets++;
+    }
+    return packets;
+}
+
+bool
+NygAppleSPITopcase::send(UInt8 device, UInt16 type, UInt8 argument, const UInt8 *payload, UInt16 length,
+                         UInt16 responseLength)
 {
     TopcasePacket *packet = (TopcasePacket *)fTx;
     TopcaseHeader *header = (TopcaseHeader *)packet->data;
     UInt8 status[4] = { 0 };
+    UInt16 crc;
     IOReturn ret;
 
+    if (sizeof(*header) + length + sizeof(crc) > sizeof(packet->data)) {
+        return false;
+    }
     bzero(fTx, sizeof(fTx));
     packet->direction = kDirectionFromHost;
-    packet->device = kDeviceInfo;
-    packet->length = sizeof(*header) + 2;
+    packet->device = device;
+    packet->length = (UInt16)(sizeof(*header) + length + sizeof(crc));
     header->type = type;
     header->argument = argument;
     header->sequence = fSequence++;
-    header->responseLength = 0x200;
-    header->length = 0;
-    UInt16 crc = crc16(packet->data, sizeof(*header));
-    memcpy(packet->data + sizeof(*header), &crc, sizeof(crc));
+    header->responseLength = responseLength;
+    header->length = length;
+    if (length > 0) {
+        memcpy(packet->data + sizeof(*header), payload, length);
+    }
+    crc = crc16(packet->data, sizeof(*header) + length);
+    memcpy(packet->data + sizeof(*header) + length, &crc, sizeof(crc));
     packet->crc = crc16(fTx, kPacketSize - 2);
 
     ret = fController->transfer(fChipSelect, fTx, NULL, kPacketSize, kNygSPIKeepSelected);
@@ -285,8 +439,8 @@ NygAppleSPITopcase::request(UInt16 type, UInt8 argument)
         IODelay(kTransferPauseUs);
     }
     if (ret != kIOReturnSuccess || memcmp(status, kWriteAccepted, sizeof(status)) != 0) {
-        IOLog("AppleSPITopcase: request 0x%04x/%u not accepted (0x%x), status %02x %02x %02x %02x\n",
-              type, argument, ret, status[0], status[1], status[2], status[3]);
+        IOLog("AppleSPITopcase: message 0x%04x/%u to device %u not accepted (0x%x), status %02x %02x %02x %02x\n",
+              type, argument, device, ret, status[0], status[1], status[2], status[3]);
         return false;
     }
 
@@ -297,7 +451,7 @@ NygAppleSPITopcase::request(UInt16 type, UInt8 argument)
         }
     }
     if (!fReplied) {
-        IOLog("AppleSPITopcase: no reply to request 0x%04x/%u\n", type, argument);
+        IOLog("AppleSPITopcase: no reply to message 0x%04x/%u to device %u\n", type, argument, device);
     }
     return fReplied;
 }
@@ -317,7 +471,7 @@ NygAppleSPITopcase::readPacket(void)
         problem("packet with a bad checksum");
         return kReadError;
     }
-    if (packet->direction == kDirectionNothing) {
+    if (packet->direction == kDirectionNothing || packet->direction == kDirectionIdle) {
         return kReadNothing;
     }
     handlePacket();
@@ -367,7 +521,7 @@ void
 NygAppleSPITopcase::handleMessage(UInt8 device, UInt8 direction, const UInt8 *message, UInt32 length)
 {
     const TopcaseHeader *header = (const TopcaseHeader *)message;
-    char what[64];
+    Interface *iface;
     UInt16 crc;
 
     if (length < sizeof(*header) + sizeof(crc) || header->length + sizeof(*header) + sizeof(crc) != length) {
@@ -386,34 +540,47 @@ NygAppleSPITopcase::handleMessage(UInt8 device, UInt8 direction, const UInt8 *me
     const UInt8 *payload = message + sizeof(*header);
     UInt32 size = header->length;
     if ((device == kDeviceKeyboard || device == kDeviceTrackpad) && header->type == reportType(device)) {
-        if (device == kDeviceKeyboard) {
-            logHex("keyboard", payload, size);
-        } else if (++fTrackpadMessages <= kTrackpadMessagesLogged || fTrackpadMessages % 100 == 0) {
-            snprintf(what, sizeof(what), "trackpad %u", fTrackpadMessages);
-            logHex(what, payload, size);
+        iface = interfaceFor(device);
+        if (iface->hid != NULL) {
+            iface->hid->input(payload, size);
         }
     } else if (device == kDeviceInfo && header->type == infoType(kInfoDevice) && size >= sizeof(TopcaseDeviceInfo)) {
         const TopcaseDeviceInfo *info = (const TopcaseDeviceInfo *)payload;
-        IOLog("AppleSPITopcase: %u devices, vendor 0x%04x, product 0x%04x, version 0x%04x\n",
-              info->devices, info->vendor, info->product, info->version);
-        logString("vendor", payload, size, info->vendorOffset, info->vendorLength);
-        logString("product", payload, size, info->productOffset, info->productLength);
-        logString("serial", payload, size, info->serialOffset, info->serialLength);
+        fInfo.vendor = info->vendor;
+        fInfo.product = info->product;
+        fInfo.version = info->version;
+        copyString(fInfo.manufacturer, sizeof(fInfo.manufacturer), payload, size, info->vendorOffset, info->vendorLength);
+        copyString(fInfo.productName, sizeof(fInfo.productName), payload, size, info->productOffset,
+                   info->productLength);
+        copyString(fInfo.serial, sizeof(fInfo.serial), payload, size, info->serialOffset, info->serialLength);
+        IOLog("AppleSPITopcase: %s %s, vendor 0x%04x, product 0x%04x, version 0x%04x\n", fInfo.manufacturer,
+              fInfo.productName, fInfo.vendor, fInfo.product, fInfo.version);
     } else if (device == kDeviceInfo && header->type == infoType(kInfoInterface) &&
-               size >= sizeof(TopcaseInterfaceInfo)) {
+               size >= sizeof(TopcaseInterfaceInfo) && (iface = interfaceFor(header->argument)) != NULL) {
         const TopcaseInterfaceInfo *info = (const TopcaseInterfaceInfo *)payload;
-        IOLog("AppleSPITopcase: device %u is interface %u, country %u, reports in %u out %u control %u\n",
-              header->argument, info->interface, info->country, info->maxInput, info->maxOutput, info->maxControl);
-        snprintf(what, sizeof(what), "device %u name", header->argument);
-        logString(what, payload, size, info->nameOffset, info->nameLength);
-    } else if (device == kDeviceInfo && header->type == infoType(kInfoDescriptor)) {
-        snprintf(what, sizeof(what), "device %u report descriptor", header->argument);
-        logHex(what, payload, size);
-    } else {
+        iface->country = info->country;
+        copyString(iface->name, sizeof(iface->name), payload, size, info->nameOffset, info->nameLength);
+    } else if (device == kDeviceInfo && header->type == infoType(kInfoDescriptor) &&
+               (iface = interfaceFor(header->argument)) != NULL) {
+        if (size > sizeof(iface->descriptor)) {
+            problem("report descriptor too long");
+            return;
+        }
+        memcpy(iface->descriptor, payload, size);
+        iface->descriptorLength = size;
+    } else if (!(direction == kDirectionFromHost && (header->type & 0xf0) == 0x50) &&
+               ++fUnknownMessages <= kUnknownMessagesLogged) {
+        char what[64];
         snprintf(what, sizeof(what), "device 0x%02x type 0x%04x argument 0x%02x", device, header->type,
                  header->argument);
         logHex(what, payload, size);
     }
+}
+
+NygAppleSPITopcase::Interface *
+NygAppleSPITopcase::interfaceFor(UInt8 device)
+{
+    return device >= kDeviceKeyboard && device <= kInterfaces ? &fInterfaces[device - kDeviceKeyboard] : NULL;
 }
 
 void
@@ -443,14 +610,4 @@ NygAppleSPITopcase::logHex(const char *what, const UInt8 *bytes, UInt32 length)
         line[3 * count - 1] = '\0';
         IOLog("AppleSPITopcase: %s +%u: %s\n", what, at, line);
     }
-}
-
-void
-NygAppleSPITopcase::logString(const char *what, const UInt8 *payload, UInt32 size, UInt16 offset, UInt16 length)
-{
-    if ((UInt32)offset + length > size) {
-        IOLog("AppleSPITopcase: %s at %u+%u is outside the %u-byte payload\n", what, offset, length, size);
-        return;
-    }
-    IOLog("AppleSPITopcase: %s \"%.*s\"\n", what, (int)length, (const char *)payload + offset);
 }
