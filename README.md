@@ -33,6 +33,7 @@ The patches change PureDarwin's own drivers:
 
 - `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
 - `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
+- `PDDRMDevice-polaris-has-no-psp.patch`: PureDarwin's AMD GPU glue no longer rejects Polaris GPUs, which have no PSP, before amdgpu runs. On the Radeon Pro 450 amdgpu now starts, then stops with "Fatal error during GPU init".
 
 ## Build
 
