@@ -19,6 +19,7 @@
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
         patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
+        patch -p1 -d $out < ${./patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch}
 
         cp ${./kexts}/ACPISPI/ACPISPI.cpp ${./kexts}/SPIFamily/include/NygSPI.h $out/src/Kernel/Extensions/PDACPIPlatform/
         for kext in ${toString spiKexts}; do
