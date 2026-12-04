@@ -1,0 +1,225 @@
+--- a/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.h
++++ b/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.h
+@@ -5,6 +5,7 @@
+ #include <IOKit/IOBufferMemoryDescriptor.h>
+ #include <IOKit/IOWorkLoop.h>
+ #include <IOKit/IOCommandGate.h>
++#include <IOKit/IOTimerEventSource.h>
+ #include <IOKit/usb/IOUSBDevice.h>
+ #include <IOKit/usb/IOUSBInterface.h>
+ #include <IOKit/usb/IOUSBPipe.h>
+@@ -48,7 +49,7 @@
+     virtual const OSString *newModelString(void) const APPLE_KEXT_OVERRIDE;
+ 
+ private:
+-    enum { kRxBuffers = 4, kTxBuffers = 16 };
++    enum { kRxBuffers = 4, kTxBuffers = 16, kTxQueueLength = 256 };
+ 
+     struct Xfer {
+         PDUSBNCM *owner;
+@@ -56,6 +57,7 @@
+         IOUSBCompletion completion;
+         bool busy;
+         thread_call_t again;
++        uint64_t since;
+     };
+ 
+     bool findDataInterface(void);
+@@ -74,6 +76,7 @@
+     static void txDone(void *target, void *param, IOReturn status, UInt32 remaining);
+     static void statusDone(void *target, void *param, IOReturn status, UInt32 remaining);
+     static void resubmit(thread_call_param_t self, thread_call_param_t xfer);
++    static void txWatchdog(OSObject *owner, IOTimerEventSource *sender);
+ 
+     IOUSBInterface *fControl;
+     IOUSBInterface *fData;
+@@ -82,6 +85,7 @@
+     IOUSBPipe *fBulkOut;
+     IOUSBPipe *fIntrIn;
+     IOWorkLoop *fWorkLoop;
++    IOTimerEventSource *fTxWatchdog;
+     IOEthernetInterface *fNetif;
+     IOEthernetAddress fMac;
+ 
+--- a/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.cpp
++++ b/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.cpp
+@@ -13,6 +13,7 @@
+ #include <IOKit/IOLib.h>
+ #include <IOKit/network/IONetworkMedium.h>
+ #include <IOKit/network/IOOutputQueue.h>
++#include <IOKit/network/IOGatedOutputQueue.h>
+ 
+ extern "C" {
+ #include <sys/kpi_mbuf.h>
+@@ -56,6 +57,7 @@
+ #define kNdp16Sig       0x304d434e      // "NCM0", no CRC
+ #define kNthLen         12
+ #define kNdpLen         16              // header plus one datagram and the terminating entry
++#define kEtherHdrLen    14
+ #define kMaxNtb         32768
+ 
+ static inline UInt16 le16(const UInt8 *p) { return (UInt16)(p[0] | (p[1] << 8)); }
+@@ -120,8 +122,10 @@
+ IOOutputQueue *
+ PDUSBNCM::createOutputQueue(void)
+ {
+-    // the direct output handler, as PDRealtek8111 and PDE1000 use
+-    return NULL;
++    // without a queue, outputPacket's return value reaches the socket as an errno: a dropped packet
++    // (kIOReturnOutputDropped, 1) failed send() with EPERM. the queue holds packets while every
++    // transmit buffer is busy and runs outputPacket on the work loop, one call at a time
++    return IOGatedOutputQueue::withTarget(this, getWorkLoop(), kTxQueueLength);
+ }
+ 
+ const OSString *
+@@ -260,13 +264,16 @@
+         IOLog("PDUSBNCM: GET_NTB_PARAMETERS failed\n");
+         return false;
+     }
+-    fNtbInMax = le32(p + 4);
+-    fOutDivisor = le16(p + 18);
+-    fOutRemainder = le16(p + 20);
+-    fOutAlign = le16(p + 22);
++    // NCM 1.0 table 6-3
++    fNtbInMax = le32(p + 4);
+     fNtbOutMax = le32(p + 16);
++    fOutDivisor = le16(p + 20);
++    fOutRemainder = le16(p + 22);
++    fOutAlign = le16(p + 24);
+     if (fOutDivisor == 0)
+         fOutDivisor = 4;
++    if (fOutAlign < 4 || (fOutAlign & (fOutAlign - 1)) != 0)
++        fOutAlign = 4;
+     if (fNtbInMax > kMaxNtb) {
+         UInt32 want = kMaxNtb;
+         UInt8 b[4];
+@@ -276,8 +283,8 @@
+     }
+     if (fNtbOutMax > kMaxNtb)
+         fNtbOutMax = kMaxNtb;
+-    IOLog("PDUSBNCM: NTB in %u out %u, out divisor %u remainder %u\n", fNtbInMax, fNtbOutMax, fOutDivisor,
+-          fOutRemainder);
++    IOLog("PDUSBNCM: NTB in %u out %u, out divisor %u remainder %u alignment %u\n", fNtbInMax, fNtbOutMax,
++          fOutDivisor, fOutRemainder, fOutAlign);
+     return fNtbInMax >= 2048 && fNtbOutMax >= 2048;
+ }
+ 
+@@ -327,6 +334,9 @@
+         if (fTx[i].mem == NULL || fTx[i].mem->prepare() != kIOReturnSuccess)
+             return false;
+     }
++    fTxWatchdog = IOTimerEventSource::timerEventSource(this, &PDUSBNCM::txWatchdog);
++    if (fTxWatchdog == NULL || fWorkLoop->addEventSource(fTxWatchdog) != kIOReturnSuccess)
++        return false;
+     fStatus.owner = this;
+     fStatus.mem = IOBufferMemoryDescriptor::inTaskWithOptions(kernel_task, kIODirectionIn, 64);
+     fStatus.again = thread_call_allocate(&PDUSBNCM::resubmit, this);
+@@ -385,6 +395,12 @@
+         fStatus.mem->complete();
+         OSSafeReleaseNULL(fStatus.mem);
+     }
++    if (fTxWatchdog) {
++        fTxWatchdog->cancelTimeout();
++        if (fWorkLoop)
++            fWorkLoop->removeEventSource(fTxWatchdog);
++        OSSafeReleaseNULL(fTxWatchdog);
++    }
+     OSSafeReleaseNULL(fData);
+     OSSafeReleaseNULL(fWorkLoop);
+     IOEthernetController::free();
+@@ -411,6 +427,8 @@
+     // not every device sends a connection notification after the filter is set, so start as up
+     fLinkUp = true;
+     setLinkStatus(kIONetworkLinkValid | kIONetworkLinkActive, NULL, fSpeed);
++    getOutputQueue()->start();
++    fTxWatchdog->setTimeoutMS(1000);
+     return kIOReturnSuccess;
+ }
+ 
+@@ -420,6 +438,7 @@
+     if (!fRunning)
+         return kIOReturnSuccess;
+     fRunning = false;
++    fTxWatchdog->cancelTimeout();
+     if (fBulkIn)
+         fBulkIn->Abort();
+     if (fBulkOut)
+@@ -612,6 +631,30 @@
+     if (status == kIOUSBPipeStalled)
+         x->owner->fBulkOut->ClearPipeStall(true);
+     x->busy = false;
++    IOOutputQueue *q = x->owner->getOutputQueue();
++    if (q != NULL)
++        q->service(IOBasicOutputQueue::kServiceAsync);
++}
++
++// the controller ignores Write()'s timeout, so a transfer it never completes would hold its buffer
++// for good. aborting the pipe completes every pending transfer
++void
++PDUSBNCM::txWatchdog(OSObject *owner, IOTimerEventSource *sender)
++{
++    PDUSBNCM *me = OSDynamicCast(PDUSBNCM, owner);
++    uint64_t now = mach_absolute_time(), limit = 0;
++
++    if (me == NULL || !me->fRunning)
++        return;
++    nanoseconds_to_absolutetime(2000ULL * NSEC_PER_MSEC, &limit);
++    for (int i = 0; i < kTxBuffers; i++) {
++        if (me->fTx[i].busy && now - me->fTx[i].since > limit) {
++            IOLog("PDUSBNCM: transmit buffer %d busy for over 2 s, aborting the bulk OUT pipe\n", i);
++            me->fBulkOut->Abort();
++            break;
++        }
++    }
++    sender->setTimeoutMS(1000);
+ }
+ 
+ // one datagram per NTB, which every NCM device accepts
+@@ -631,11 +674,17 @@
+             break;
+         }
+     }
+-    UInt32 off = kNthLen + kNdpLen;
+-    while ((off % fOutDivisor) != fOutRemainder % fOutDivisor)
++    if (x == NULL)
++        return kIOReturnOutputStall;
++    // the NDP starts on a wNdpOutAlignment boundary. wNdpOutPayloadRemainder places the payload, the
++    // data after the Ethernet header (NCM 1.0 3.3.4, table 6-3): an AX88179A asks for divisor 8 and
++    // remainder 6, and drops a datagram that starts 2 bytes past a 4-byte boundary
++    UInt32 ndp = (kNthLen + fOutAlign - 1) & ~(UInt32)(fOutAlign - 1);
++    UInt32 off = ndp + kNdpLen;
++    while (((off + kEtherHdrLen) % fOutDivisor) != fOutRemainder % fOutDivisor)
+         off++;
+     UInt32 total = off + (UInt32)len;
+-    if (x == NULL || total > fNtbOutMax) {
++    if (total > fNtbOutMax) {
+         freePacket(m);
+         return kIOReturnOutputDropped;
+     }
+@@ -650,12 +699,12 @@
+     put16(b + 4, kNthLen);
+     put16(b + 6, fTxSeq++);
+     put16(b + 8, (UInt16)total);
+-    put16(b + 10, kNthLen);
+-    put32(b + kNthLen, kNdp16Sig);
+-    put16(b + kNthLen + 4, kNdpLen);
+-    put16(b + kNthLen + 6, 0);
+-    put16(b + kNthLen + 8, (UInt16)off);
+-    put16(b + kNthLen + 10, (UInt16)len);
++    put16(b + 10, (UInt16)ndp);
++    put32(b + ndp, kNdp16Sig);
++    put16(b + ndp + 4, kNdpLen);
++    put16(b + ndp + 6, 0);
++    put16(b + ndp + 8, (UInt16)off);
++    put16(b + ndp + 10, (UInt16)len);
+     mbuf_copydata(m, 0, len, b + off);
+     if (total > off + len)
+         b[total - 1] = 0;
+@@ -665,6 +714,7 @@
+     x->completion.action = &PDUSBNCM::txDone;
+     x->completion.parameter = NULL;
+     x->mem->setLength(total);
++    x->since = mach_absolute_time();
+     x->busy = true;
+     IOReturn r = fBulkOut->Write(x->mem, 0, 2000, total, &x->completion);
+     if (r != kIOReturnSuccess) {
