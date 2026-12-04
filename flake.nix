@@ -18,6 +18,7 @@
         patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
+        patch -p1 -d $out < ${./patches/PDDRMDevice-polaris-has-no-psp.patch}
         patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
         patch -p1 -d $out < ${./patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch}
 
