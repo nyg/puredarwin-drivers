@@ -18,14 +18,39 @@
         patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
       '';
 
-      pd = (import "${source}/flake.nix").outputs {
-        self = puredarwin // { outPath = source; };
+      spiKexts = [ "SPIFamily" "IntelLPSSSPI" "AppleSPITopcase" ];
+
+      sourceWithSpi = pkgs.runCommand "puredarwin-with-spi-drivers-source" { } ''
+        cp -r ${source} $out
+        chmod -R u+w $out
+
+        patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
+        cp ${./kexts}/ACPISPI/ACPISPI.cpp ${./kexts}/SPIFamily/include/NygSPI.h $out/src/Kernel/Extensions/PDACPIPlatform/
+        for kext in ${toString spiKexts}; do
+          cp -r ${./kexts}/$kext $out/src/Kernel/Extensions/
+          echo "add_subdirectory($kext)" >> $out/src/Kernel/Extensions/CMakeLists.txt
+        done
+        substituteInPlace $out/nix/lib/kexts.nix --replace-fail \
+          '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }' \
+          '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }
+          { name = "SPIFamily.kext"; dir = "SPIFamily"; headerTargets = true; arches = x86; }
+          { name = "IntelLPSSSPI.kext"; dir = "IntelLPSSSPI"; headers = [ "IOPCIFamily" "SPIFamily" ]; arches = x86; }
+          { name = "AppleSPITopcase.kext"; dir = "AppleSPITopcase"; headers = [ "SPIFamily" ]; arches = x86; }'
+      '';
+
+      puredarwinFrom = src: (import "${src}/flake.nix").outputs {
+        self = puredarwin // { outPath = src; };
         inherit (puredarwin.inputs) nixpkgs iig-tools kc-tools xnu-loader corecrypto-src pd-sb-key;
       };
+      pd = puredarwinFrom source;
+      pdSpi = puredarwinFrom sourceWithSpi;
     in
     {
       packages.${system} = {
         kc = pd.legacyPackages.${system}.kc.gpu;
+        kc-spi = pdSpi.legacyPackages.${system}.kc.gpu.override (old: {
+          extraKexts = (old.extraKexts or [ ]) ++ map (kext: "${kext}.kext") spiKexts;
+        });
         kc-stock = puredarwin.legacyPackages.${system}.kc.gpu;
         kexts = pd.legacyPackages.${system}.kernel.kexts;
         default = self.packages.${system}.kc;

@@ -1,0 +1,29 @@
+SPDX-License-Identifier: MPL-2.0 OR BSD-2-Clause
+--- a/src/Kernel/Extensions/PDACPIPlatform/CMakeLists.txt
++++ b/src/Kernel/Extensions/PDACPIPlatform/CMakeLists.txt
+@@ -11,6 +11,7 @@
+     PDACPIKernel.cpp
+     PDACPIPower.cpp
+     PDACPII2C.cpp
++    ACPISPI.cpp
+     PDACPIEC.cpp
+     AppleI386CPU.cpp
+     ${PDACPI_UACPI_SOURCES}
+--- a/src/Kernel/Extensions/PDACPIPlatform/PDACPIPower.cpp
++++ b/src/Kernel/Extensions/PDACPIPlatform/PDACPIPower.cpp
+@@ -31,6 +31,7 @@
+ 
+ extern "C" void kprintf(const char *fmt, ...);
+ void pd_acpi_publish_i2c_hid(IOService *expert);
++void nyg_acpi_publish_spi(IOService *expert);
+ void pd_acpi_ec_init(void);
+ void pd_acpi_ec_start(void);
+ void pd_acpi_kernel_init(void);
+@@ -186,6 +187,7 @@
+ #endif
+     uacpi_find_devices("PNP0C0C", pd_found_button, UACPI_NULL);
+     pd_acpi_publish_i2c_hid(sExpert);
++    nyg_acpi_publish_spi(sExpert);
+     uacpi_finalize_gpe_initialization();
+     pd_acpi_ec_start();
+ 
