@@ -22,6 +22,8 @@ public:
     virtual void stop(IOService *provider) APPLE_KEXT_OVERRIDE;
     virtual void free(void) APPLE_KEXT_OVERRIDE;
     virtual IOWorkLoop *getWorkLoop(void) const APPLE_KEXT_OVERRIDE;
+    IOReturn setBacklight(UInt32 percent);
+    UInt32 backlight(void) const { return fBacklight; }
 
 private:
     enum { kPacketSize = 256, kPacketDataSize = 246, kMessageSize = 2 * kPacketDataSize, kInterfaces = 2 };
@@ -39,6 +41,7 @@ private:
     static void interruptOccurred(OSObject *owner, IOInterruptEventSource *sender, int count);
     static void ledsChanged(void *target, UInt8 leds);
     static IOReturn setLEDs(OSObject *owner, void *leds, void *, void *, void *);
+    static IOReturn setBacklightGated(OSObject *owner, void *percent, void *, void *, void *);
     bool evaluate(const char *method, const UInt64 *argument, UInt64 *result);
     void bringUp(void);
     void switchTrackpadMode(void);
@@ -71,6 +74,8 @@ private:
     bool fPolling;
     bool fLEDHandler;
     bool fMultitouch;
+    bool fSysctl;
+    UInt32 fBacklight;
     UInt32 fEmptyInterrupts;
     UInt32 fProblems;
     UInt32 fUnknownMessages;

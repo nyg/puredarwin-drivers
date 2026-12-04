@@ -4,6 +4,8 @@
 #include "NygAppleSPITopcase.h"
 
 #include <IOKit/IOLib.h>
+#include <sys/errno.h>
+#include <sys/sysctl.h>
 
 #include "PDHIDEventQueue.h"
 
@@ -23,6 +25,11 @@ enum {
     kKeyboardLEDReport = 0x01,
     kTrackpadModeReport = 0x02,
     kTrackpadMultitouch = 0x01,
+    kBacklightReport = 0xb0,
+    kBacklightMin = 32,
+    kBacklightMax = 255,
+    kBacklightOn = 0x01f4,
+    kBacklightOff = 0x0001,
 };
 
 struct __attribute__((packed)) TopcasePacket {
@@ -82,6 +89,7 @@ static const UInt32 kDrainMax = 16;
 static const UInt32 kStormLimit = 50;
 static const UInt32 kUnknownMessagesLogged = 20;
 static const UInt32 kButtonChangesLogged = 40;
+static const UInt32 kDefaultBacklight = 50;
 
 static UInt16
 infoType(UInt8 info)
@@ -139,6 +147,29 @@ copyString(char *to, UInt32 size, const UInt8 *payload, UInt32 payloadSize, UInt
     to[count] = '\0';
 }
 
+static NygAppleSPITopcase *sTopcase;
+
+static int
+backlightSysctl(struct sysctl_oid *oidp, void *, int, struct sysctl_req *req)
+{
+    int value = sTopcase != NULL ? (int)sTopcase->backlight() : 0;
+    int error = sysctl_handle_int(oidp, &value, 0, req);
+
+    if (error != 0 || req->newptr == USER_ADDR_NULL) {
+        return error;
+    }
+    if (value < 0 || value > 100) {
+        return EINVAL;
+    }
+    if (sTopcase == NULL) {
+        return ENODEV;
+    }
+    return sTopcase->setBacklight((UInt32)value) == kIOReturnSuccess ? 0 : EIO;
+}
+
+SYSCTL_PROC(_machdep, OID_AUTO, keyboard_backlight, CTLTYPE_INT | CTLFLAG_RW | CTLFLAG_LOCKED, NULL, 0, backlightSysctl, "I",
+            "Keyboard backlight in percent");
+
 bool
 NygAppleSPITopcase::start(IOService *provider)
 {
@@ -192,6 +223,11 @@ NygAppleSPITopcase::start(IOService *provider)
 void
 NygAppleSPITopcase::stop(IOService *provider)
 {
+    if (fSysctl) {
+        sysctl_unregister_oid(&sysctl__machdep_keyboard_backlight);
+        sTopcase = NULL;
+        fSysctl = false;
+    }
     if (fLEDHandler) {
         PDHIDUnregisterLEDHandler(&NygAppleSPITopcase::ledsChanged, this);
         fLEDHandler = false;
@@ -303,6 +339,33 @@ NygAppleSPITopcase::setLEDs(OSObject *owner, void *leds, void *, void *, void *)
     return kIOReturnSuccess;
 }
 
+IOReturn
+NygAppleSPITopcase::setBacklight(UInt32 percent)
+{
+    return fGate->runAction(&NygAppleSPITopcase::setBacklightGated, &percent);
+}
+
+IOReturn
+NygAppleSPITopcase::setBacklightGated(OSObject *owner, void *percent, void *, void *, void *)
+{
+    NygAppleSPITopcase *self = OSDynamicCast(NygAppleSPITopcase, owner);
+    UInt32 value = *(const UInt32 *)percent;
+    UInt16 level = value == 0 ? 0 : (UInt16)(kBacklightMin + (kBacklightMax - kBacklightMin) * value / 100);
+    UInt16 status = level != 0 ? kBacklightOn : kBacklightOff;
+    const UInt8 report[6] = { kBacklightReport, kDeviceKeyboard, (UInt8)level, (UInt8)(level >> 8), (UInt8)status,
+                              (UInt8)(status >> 8) };
+
+    if (self == NULL) {
+        return kIOReturnBadArgument;
+    }
+    if (!self->send(kDeviceKeyboard, setReportType(kDeviceKeyboard, kBacklightReport), 0, report, sizeof(report),
+                    sizeof(report))) {
+        return kIOReturnIOError;
+    }
+    self->fBacklight = value;
+    return kIOReturnSuccess;
+}
+
 bool
 NygAppleSPITopcase::evaluate(const char *method, const UInt64 *argument, UInt64 *result)
 {
@@ -386,6 +449,10 @@ NygAppleSPITopcase::publishDevices(void)
     if (interfaceFor(kDeviceKeyboard)->hid != NULL) {
         PDHIDPublishKeyboardDevice();
         fLEDHandler = PDHIDRegisterLEDHandler(&NygAppleSPITopcase::ledsChanged, this);
+        setBacklight(kDefaultBacklight);
+        sTopcase = this;
+        sysctl_register_oid(&sysctl__machdep_keyboard_backlight);
+        fSysctl = true;
     }
     if (interfaceFor(kDeviceTrackpad)->hid != NULL) {
         PDHIDPublishMouseDevice();
