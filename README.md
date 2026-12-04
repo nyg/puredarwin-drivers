@@ -1,0 +1,69 @@
+# puredarwin-drivers
+
+Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change.
+
+The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's `PROVENANCE.md` lists what was read, and the work was tested step by step on the MacBook.
+
+## What works
+
+On that MacBook Pro, under PureDarwin:
+
+- The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
+- The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
+- Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
+
+Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
+
+## What is in the repository
+
+### Drivers
+
+The keyboard and trackpad are Apple's SPI "topcase", behind the SPI controller of Intel's LPSS. Four drivers handle them:
+
+- `kexts/ACPISPI`: finds SPI devices in ACPI (their SPI connection and interrupt resources) and publishes them for drivers to match. It is compiled into PureDarwin's `PDACPIPlatform`, hooked in by `patches/PDACPIPlatform-publish-spi-devices.patch`.
+- `kexts/SPIFamily`: a small library kext with the SPI controller class the other two use.
+- `kexts/IntelLPSSSPI`: the SPI controller driver for Sunrise Point (100-series PCH), PCI IDs `8086:a129`, `8086:a12a`, `8086:9d29` and `8086:9d2a`.
+- `kexts/AppleSPITopcase`: talks to the topcase (ACPI `APP000D`), publishes the keyboard and trackpad as HID devices, switches the trackpad to multitouch and turns its frames into pointer, scroll and button reports.
+
+Each driver folder has a `PROVENANCE.md` saying which sources were read and how the driver was written without GPL code.
+
+### Patches
+
+The patches change PureDarwin's own drivers:
+
+- `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
+- `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
+
+## Build
+
+On `x86_64-linux` with Nix flakes enabled:
+
+```bash
+nix build .#kc
+```
+
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, and `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles.
+
+## Install
+
+`scripts/install.sh` copies a build onto an existing PureDarwin installation, either on a disk image or on the partitions of a real disk. It saves the files it replaces in `~/pd-backup/<date-time>/` first.
+
+```bash
+scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
+```
+
+The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
+
+`scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.
+
+## Keyboard backlight
+
+The backlight starts at 50 % at each boot. Change it in percent, from 0 (off) to 100:
+
+```bash
+sysctl -w machdep.keyboard_backlight=30
+```
+
+## Licence
+
+MIT, except the patches: each changes a PureDarwin file and keeps that file's licence, named on the patch's first line. See `LICENSE`.
