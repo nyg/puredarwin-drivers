@@ -42,7 +42,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, and `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles.
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, and `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)).
 
 ## Install
 
@@ -53,6 +53,13 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 ```
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
+
+`scripts/install-loader.sh` puts a `loader` build on the EFI system partition the same way, saving the loader and `boot-args.txt` it replaces first. A third argument `WxH` adds `gop-mode=WxH` to `boot-args.txt`, and the loader then switches the firmware's video mode to it before starting the kernel; `-` removes it. Either way the loader lists the firmware's modes in the device tree: `ioreg -p IODeviceTree -n chosen` shows them as `gop-modes`. On the MacBook Pro the firmware offers only one mode, so this does not help there.
+
+```bash
+nix build .#loader
+scripts/install-loader.sh result /dev/nvme0n1p3 1440x900
+```
 
 `scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.
 
