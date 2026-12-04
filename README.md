@@ -11,6 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
+- A readable desktop on the Retina display, at half the firmware's resolution each way (see [Display](#display)). With no GPU driver it is drawn on the CPU, so moving windows is not smooth.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -62,6 +63,16 @@ The backlight starts at 50 % at each boot. Change it in percent, from 0 (off) to
 
 ```bash
 sysctl -w machdep.keyboard_backlight=30
+```
+
+## Display
+
+Apple's firmware gives PureDarwin a single video mode on the Radeon Pro 450, 3360×2100, which the GPU scales down to the 2880×1800 panel, and PureDarwin's AMD driver does not start on this GPU. So the desktop is drawn on the CPU into the firmware's framebuffer, and everything is tiny.
+
+`patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch` changes PureDarwin's firmware framebuffer driver in two ways. The compositor now gets the framebuffer mapped write-combined; it was mapped uncached, at about 13 MB/s. And the driver offers a second mode at half the size each way, 1680×1050: in it the compositor draws into two buffers in memory and flips them, and the driver doubles each changed row onto the screen. To use that mode, put this line in PureDarwin's `/etc/neuswc.env` and restart:
+
+```bash
+NEUSWC_ENV="SWC_DISPLAY_MODE=1680x1050"
 ```
 
 ## Licence
