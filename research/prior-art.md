@@ -1,0 +1,131 @@
+# Prior art for PureDarwin drivers on the MacBook Pro 2016 (MacBookPro13,3)
+
+Searched on 2026-12-04, read only. Sources: the GitHub API through `gh` (repositories, forks and their branches, commits, issues, pull requests, discussions, code search), web search, and pages read in a browser. Nothing was posted, starred, forked or signed up for. GPL source and Apple's closed kexts were not opened: for GPL projects only READMEs, license metadata, mailing-list threads and comment headers were read. Code that was opened is BSD, ISC, MIT, MPL-2.0 or APSL, and is named with its license below.
+
+The five pieces:
+
+1. Open Darwin on real Intel Macs, especially MacBook Pro 2016 to 2019.
+2. Thunderbolt 3 (Alpine Ridge, `8086:15d4`) xHCI in an open Darwin: BAR0 left unassigned behind the bridge, device in D3hot.
+3. USB Ethernet for open Darwin: CDC NCM or ECM kexts, `PDUSBNCM`, the AX88179A in NCM mode and its payload-remainder rule.
+4. The SPI keyboard and trackpad (`APP000D`, LPSS SPI `8086:a129`/`a12a`) outside Linux, and LPSS SPI for XNU.
+5. PureDarwin's and ravynOS's own activity on any of the above.
+
+## Short answer
+
+Nobody else has published any of the four driver pieces for an open Darwin on an Intel Mac. No one has reported PureDarwin, ravynOS or another open Darwin running on a MacBook Pro 2016 to 2019. Upstream PureDarwin has no Thunderbolt xHCI fix, no AX88179A support and no SPI code at all. The closest matches:
+
+- **PureDarwin upstream itself** (piece 5). RavynXHCIPort and PDUSBNCM are the base this repo patches. Both are actively changed by Vali0004 and hariel1985: four PRs from hariel1985 touching RavynXHCIPort and HID were merged on 2026-12-04, after this repo's pin `4edd63a`. hariel1985 tests on real hardware (a Dell Vostro 3590).
+- **SiliconForest** (chriskearney, a PureDarwin fork for the M1 13" MacBook Pro). It is the only open Darwin with a laptop's built-in keyboard and trackpad working, but on Apple silicon, through ports of Asahi Linux drivers. It shares no code path with the Intel `APP000D` topcase, and its USB-C and Thunderbolt do not work.
+- **FreeBSD `atopcase` and `intel/spi`** (BSD-2-Clause). These are the only permissive drivers for the same SPI hardware; this repo's drivers already cite them for facts. FreeBSD's `thunderbolt/tb_pcib.c` (BSD-2-Clause) is the one permissive driver found that handles Alpine Ridge bridge power, which the repo's xHCI patch does not do.
+- **Microsoft's NCM-Driver-for-Windows** (MIT) and **FreeBSD `if_cdce.c`** (BSD). Both apply `wNdpOutPayloadRemainder` to the payload after the 14-byte Ethernet header, the same rule this repo found on the AX88179A by testing.
+
+## 1. Open Darwin on real Intel Macs
+
+| Find | Who | Link | Last activity | License | How far | Relevance |
+|---|---|---|---|---|---|---|
+| PureDarwin issue #243, "2017 Intel i5 Iris Graphics iMac 18,1 Test Results" | fspkwon | [issue](https://github.com/PureDarwin/PureDarwin/issues/243) | 2026-12-04, open | n/a | USB works, framebuffer crashes; Vali0004 asked for a panic photo | The only other Intel Mac report found. Same Kaby Lake era, no Thunderbolt or SPI detail |
+| PureDarwin handbook, "Running on Real Hardware" | PureDarwin | [page](https://puredarwin.org/handbook/images/hardware.html) | site updated 2026-11 | n/a | Lists Intel and AMD PC platforms. No Mac anywhere. Records one bug of piece 2's kind: "If firmware leaves a bridge window closed, a device behind it reads back all 0xff over MMIO. This is what made an RTL8168 look like a dead card." | A MacBookPro13,3 would be the first Mac on the page. The bridge-window note concerns the same class of bug as the repo's xHCI patch |
+| PureDarwin Status page | PureDarwin | [page](https://puredarwin.org/handbook/status.html) | 2026-11 | n/a | Input "PS/2, USB" only; no USB Ethernet listed; xHCI "works on nearly all hardware" | Nothing on SPI, Thunderbolt or USB Ethernet |
+| PureDarwin Xmas and Nano era "Compatible Hardware" | old PureDarwin team | [archive page](https://puredarwin.org/archive/users/Compatible%20Hardware.html) | about 2009 | n/a | Booted on a MacBook2,1 and a MacBookPro3,1 (EHCI, USB keyboards, BIOS boot) | Historical only |
+| SiliconForest | Chris Kearney (also a PureDarwin contributor) | [repo](https://github.com/chriskearney/siliconforest) | 2026-11-26 push (created 2026-10-18) | MIT for its own code; drivers "most of them ports of Linux drivers from the Asahi Linux project", so GPL per file | M1 13" MacBook Pro: desktop, GPU, Wi-Fi, keyboard, trackpad (pointer, click, two-finger scroll), Touch Bar. "USB-C, Thunderbolt: not working" | Apple silicon only, no Intel code. Do not open its driver directories: per-file license marking is "still incomplete" by its own README, and most drivers derive from GPL code. Worth knowing about its PureDarwin input patches for Chonkstep and AppKit, not its kexts |
+| NeoDarwin | NeoDarwinOS org | [org](https://github.com/NeoDarwinOS) | 2026-12-04 (llvm-project) | mixed (MPL-2.0, APSL, none) | Rebuilds of Apple components (IOACPIFamily, IOPCIFamily, xnu, Foundation). PureDarwin's Foundation started from it. No hardware drivers, no Mac reports | Nothing to reuse here |
+| ravynOS `darwin` branch | Zoë Knox (mszoek), Vali0004 | [repo](https://github.com/ravynsoft/ravynos/tree/darwin) | 2026-09-06 | repo has no license metadata; RavynXHCIPort is MIT | Moved to XNU in 2026. PR #564 (Vali0004, 2026-07-12): "XHCI, USB 1.1/2.0 works, 3.0 does not", tested on unnamed real hardware. No Mac reports in 327 issues, 117 PRs and 73 discussions | ravynOS's RavynXHCIPort is an older copy of PureDarwin's |
+| Darnix | jonhermansen | [repo](https://github.com/jonhermansen/darnix), [NixOS Discourse](https://discourse.nixos.org/t/darnix-toward-a-nix-os-on-a-darwin-kernel/77779) | 2026-08-28 | MIT | XNU from a Nix flake, QEMU only, no kexts, no networking | Same Nix idea, nothing for hardware |
+| xnu-loader, 512-byte sector check | PureDarwin (Vali0004) | [devtree.c](https://github.com/PureDarwin/xnu-loader/blob/main/src/devtree.c) | last commit 2026-08-17 | BSD-3-Clause | Still refuses disks whose `BlockSize` is not 512 (lines 582 and 662), so it cannot find an ext4 root on the MacBookPro13,3's SSD, which has 4096-byte sectors | Nobody has fixed it upstream. A `root-uuid=` boot argument with the root partition's GUID works around it; that is not documented upstream either |
+
+Not counted: running a self-built XNU under macOS (the KDK route), Darling (a userspace server, no kernel on hardware), and xnulinux (XNU as a Linux module on arm64).
+
+## 2. Thunderbolt 3 xHCI in an open Darwin
+
+| Find | Who | Link | Last activity | License | Overlap and state | Relevance |
+|---|---|---|---|---|---|---|
+| RavynXHCIPort on PureDarwin `main` | Vali0004, TheNightmanCodeth, hariel1985 | [source](https://github.com/PureDarwin/PureDarwin/tree/main/src/Kernel/Extensions/RavynXHCIPort) | 2026-12-04 (PR #245 merged) | MIT | Still has the `0xF0000000` fallback for an unassigned BAR0 ("past the MCFG ECAM window … on q35", a QEMU assumption) and still refuses a non-decoding BAR0. No power-state handling, no bridge-window lookup, no Thunderbolt IDs. Since the pin, PR #245 changed interrupt IN transfers (+248/−281 lines in `RavynXHCIPort.cpp`); `main` itself no longer sends SET_CONFIGURATION for generic devices from the composite path (comment at line 2727), but the enumeration-time SET_CONFIGURATION at line 2601 is still there | The repo's two RavynXHCIPort patches apply to `main` without rejects (dry run of all five patches in order on 2026-12-04; not built). Both would be new upstream. Vali0004 wrote the driver; hariel1985 changed it most recently |
+| RavynXHCIPort in ravynOS | Vali0004, Zoë Knox | [source](https://github.com/ravynsoft/ravynos/tree/darwin/Kernel/Extensions/RavynXHCIPort) | 2026-08-13 | MIT | July 2026 snapshot, behind PureDarwin's | None |
+| ravynsoft/darwinbits, "shared kexts between ravynOS and PureDarwin" | Zoë Knox | [repo](https://github.com/ravynsoft/darwinbits) | 2026-08-15 | license file, no SPDX | Empty: README and LICENSE only | The stated home for shared kexts, unused so far |
+| Apple's IOPCIConfigurator, in PureDarwin's IOPCIFamily | Apple | [IOPCIConfigurator.cpp](https://github.com/PureDarwin/PureDarwin/blob/main/src/Kernel/Extensions/IOPCIFamily/IOPCIConfigurator.cpp) | in tree | APSL-2.0 | Apple's own PCI resource allocator, which on a real Mac assigns BARs and bridge windows, including behind Thunderbolt bridges. The handbook mentions "boot-time PCI reallocation" being active | Not prior art for the xHCI driver, but the layer where upstream may prefer an unassigned-BAR fix to live. Worth raising when proposing the patch |
+| Apple's AppleUSBXHCI | Apple, in PureDarwin's IOUSBFamily fork | [repo](https://github.com/PureDarwin/IOUSBFamily/tree/main/AppleUSBXHCI) | 2024-12-31 | APSL-2.0 | OS X 10.8-era xHCI driver; predates Alpine Ridge | Not used by PureDarwin today. Not opened beyond the file list |
+| FreeBSD `thunderbolt` driver, `tb_pcib.c` | Scott Long (2022), Aymeric Wibo (2025–2026) | [tb_pcib.c](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/thunderbolt/tb_pcib.c) | 2026-11-26 | BSD-2-Clause | Takes an Alpine Ridge root bridge out of low power with the `SXEXIT` link-controller mailbox command, and applies an "AR L1 fixup" on downstream ports through the vendor capability | Usable reference, with attribution, if PureDarwin later needs hotplug or power saving on the Thunderbolt ports. The repo's patch only wakes the bridge and controller from D3hot |
+| FreeBSD `xhci_pci.c` | FreeBSD | [xhci_pci.c](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/controller/xhci_pci.c) (`case 0x15d48086`, line 159) | IDs added 2021-11 | BSD-2-Clause | Matches `8086:15d4` among Thunderbolt 3/4 xHCI IDs since 2021; BAR assignment is left to FreeBSD's PCI layer | Confirms that elsewhere this is handled by the PCI core, not the xHCI driver |
+| osy's hac-mini guide, "Thunderbolt 3 Fix" parts 2 and 3 | osy | [part 2](https://osy.gitbook.io/hac-mini-guide/details/thunderbolt-3-fix-part-2) | about 2020 | documentation | On Macs, Apple's ACPI power-gates the Alpine Ridge xHCI domain separately from the NHI, and the ICM firmware is not started by default. This matches the D3hot and cleared BAR0 seen on the MacBookPro13,3 | Background for the patch description |
+
+## 3. USB Ethernet (CDC NCM/ECM) for open Darwin
+
+| Find | Who | Link | Last activity | License | Overlap and state | Relevance |
+|---|---|---|---|---|---|---|
+| PDUSBNCM on PureDarwin `main` | Vali0004 | [source](https://github.com/PureDarwin/PureDarwin/tree/main/src/Kernel/Extensions/PDUSBNCM) | 2026-10-13, one commit | MPL-2.0 | The only CDC NCM kext for XNU found anywhere. Written "from the USB-IF CDC 1.2 and NCM 1.0 specifications". Its config-selecting matches are only Realtek `0bda:8155`, `0bda:8156`, `0bda:815a`. Unchanged since the pin: still no output queue (`createOutputQueue` returns NULL), still reads the GET_NTB_PARAMETERS out divisor and remainder at offsets 18 and 20 (two bytes early) and applies the remainder to the datagram start | All three repo fixes (queue, offsets, remainder on the payload) and the AX88179A match are new upstream. Vali0004 wrote the driver |
+| Microsoft NCM-Driver-for-Windows, host and function | Microsoft | [repo](https://github.com/microsoft/NCM-Driver-for-Windows), [ntb.cpp](https://github.com/microsoft/NCM-Driver-for-Windows/blob/release_21H2/common/ntb.cpp) | 2023-06-12 | MIT | Host NCM driver. `common/ntb.cpp` places the datagram so that the payload "following the Ethernet header" meets divisor and remainder, the same rule the repo found on the AX88179A | Permissive, independent confirmation to cite in the PDUSBNCM patch description |
+| FreeBSD `if_cdce.c`, NCM support | Hans Petter Selasky (2009), on Bill Paul's driver | [source](https://github.com/freebsd/freebsd-src/blob/main/sys/dev/usb/net/if_cdce.c) | current | SPDX BSD-4-Clause | Reads `wNdpOutPayloadRemainder` and offsets it by `ETHER_HDR_LEN` "so that IP packet payload starts at" the remainder (lines 434 to 439) | Second permissive confirmation. BSD-4-Clause carries the advertising clause, so cite facts, do not copy |
+| Linux netdev thread "Is this 32-bit NCM?" | Bjørn Mork, Enrico Mioso and others | [thread](https://lore.kernel.org/all/877fy7myfb.fsf@nemi.mork.no/) | 2014-12 | mailing list | Shows that Linux's host driver also subtracts the Ethernet header length from the remainder; a Huawei LTE modem was the counterexample that needed it applied to the datagram start | Explains why the original PDUSBNCM reading is the minority one |
+| enjoy-digital/usb3_pipe PR #187, CDC-NCM function | enjoy-digital | [PR](https://github.com/enjoy-digital/usb3_pipe/pull/187) | 2026-12-04 | BSD-2-Clause | Device side; notes that Linux offsets the payload past the 14-byte header, so remainder 2 gives 4-byte-aligned datagrams | Supporting evidence only |
+| Haiku `usb_ncm` | Adrien Destugues (PulkoMandy) | [source](https://github.com/haiku/haiku/tree/master/src/add-ons/kernel/drivers/network/ether/usb_ncm) | added 2026-06-26, last change 2026-11-14 | MIT | Sends one datagram per NTB at a fixed offset 28 and never reads GET_NTB_PARAMETERS. Offset 28 is 4-byte aligned, so it would happen to work with the AX88179A | Nothing to take; shows the quirk is invisible to simple drivers |
+| managarm `usb_net` (ECM, NCM, MBIM) | Alexander van der Grinten and others | [source](https://github.com/managarm/managarm/tree/master/drivers/nic/usb_net/src) | 2026-11-20 | MIT | Host ECM/NCM/MBIM in a microkernel OS; no remainder handling seen | None |
+| Apple AppleUSBCDCDriver (ECM, EEM, ACM, WCM, DMM) | Apple | [repo](https://github.com/apple-oss-distributions/AppleUSBCDCDriver) | tag 4303.2.1, 2015 | APSL-2.0 | Open-source XNU kexts for CDC ECM (`AppleUSBCDCECMControl`, `AppleUSBCDCECMData`) and EEM. No NCM | A usable fallback if the AX88179A's third configuration is CDC ECM (not checked). Not in PureDarwin's tree |
+| Apple IOUSBFamily example `USBCDCEthernet` | Apple | [source](https://opensource.apple.com/source/IOUSBFamily/IOUSBFamily-228.4.0/Examples/USBCDCEthernet/USBCDCEthernet.cpp.auto.html) | about 2004 | APSL | Sample ECM driver | Superseded by the row above |
+| FreeBSD `axge` (AX88179A in its vendor mode), OpenBSD and NetBSD `axen` | FreeBSD (2023), Yojiro UO (OpenBSD) | [FreeBSD commit](https://lists.freebsd.org/archives/dev-commits-src-all/2023-October/032162.html), [axen(4)](https://man.openbsd.org/axen) | 2023 to 2026 | BSD-2-Clause, ISC | Drive the AX88179A through its vendor configuration instead of NCM. FreeBSD bug [267514](https://lists.freebsd.org/archives/freebsd-usb/2024-March/001350.html) reports link-down problems and a switch to `cdce` as workaround | An alternative path if NCM ever proves unreliable: PureDarwin's `fbsdkpi` already runs FreeBSD USB network drivers (`rtwn`, `run`). Not needed today |
+| HoRNDIS | jwise | [repo](https://github.com/jwise/HoRNDIS) | 2023-02-05 | own license, no SPDX | RNDIS kext for macOS, not NCM | None |
+
+Nobody found has documented the AX88179A's behaviour in NCM mode: dropping datagrams that start off a 4-byte boundary, and its remainder applying after the Ethernet header. The remainder rule itself is standard (rows above); the alignment drop was found while testing this repo's PDUSBNCM patch and has not been written up publicly elsewhere.
+
+## 4. SPI keyboard and trackpad, and LPSS SPI
+
+| Find | Who | Link | Last activity | License | Overlap and state | Relevance |
+|---|---|---|---|---|---|---|
+| FreeBSD `atopcase`, `intel/spi.c`, `spi_pci.c`, `lpss.h` | Val Packett, Vladimir Kondratyev, Oleksandr Tymoshenko, Abdelkader Boudih | [atopcase](https://github.com/freebsd/freebsd-src/tree/main/sys/dev/atopcase), [intel](https://github.com/freebsd/freebsd-src/tree/main/sys/dev/intel) | atopcase committed 2023-08 (FreeBSD 14.0); `lpss.h` 2026 | BSD-2-Clause | Full keyboard and trackpad stack on FreeBSD; `atopcase(4)` lists MacBookPro13,3. Multitouch goes through `bcm5974.c`, whose header says it copies Linux GPL material | Already cited for facts in `kexts/*/PROVENANCE.md` |
+| OpenBSD `ispi(4)`, Intel LPSS SPI controller | joshua stein (jcs) | [man page](https://man.openbsd.org/ispi.4), [commit](https://github.com/openbsd/src/commit/29e0c5f) | 2025-11-14 commit; man page 2026-04-13; in OpenBSD 7.9 | ISC | ACPI and PCI attachment, PIO transfers. No consumer in OpenBSD's tree: `sys/dev/spi` holds only `spivar.h`, no topcase or SPI HID driver | Cross-check reference, already cited in `kexts/IntelLPSSSPI/PROVENANCE.md`. jcs's public tree on tangled.org returned 404 |
+| NetBSD port-amd64, "NetBSD boots on a macbook air but the keyboard is unresponsive (no SPI keyboard driver!)" | Greg A. Woods | [post](https://mail-index.netbsd.org/port-amd64/2026/02/28/msg003798.html) | 2026-02-28, no replies | mailing list | Asks whether anyone works on SPI support for Apple laptops; NetBSD has none | Shows demand; a BSD-licensed driver from this repo could interest NetBSD |
+| Haiku forum, "SPI driver for MacBook" | Nexus-6 | [thread](https://discuss.haiku-os.org/t/spi-driver-for-macbook/12071) | 2022-04 | forum | Planned from FreeBSD's `spibus` and `intelspi`. Haiku's tree on 2026-12-04 has no SPI bus or LPSS driver | Stalled |
+| SiliconForest `PDM1SPIHID` | Chris Kearney | [path](https://github.com/chriskearney/siliconforest/tree/main/integrations/siliconforest/m1-native-input) | 2026-11 | repo MIT, file has no header, project says its drivers are mostly Asahi ports | An `IOHIDDevice` subclass for the M1 MacBook's SPI keyboard, different controller and protocol from `APP000D` | Do not open beyond the first lines (read: no license header). Shows that `IOHIDDevice`-based SPI input works for another PureDarwin derivative |
+| Syluxium OS custom kernel: `applespi`, `lpss_spi`, `xhci`, `cdc_ether` | sylux | [repo](https://github.com/Syluxium-Industries/Syluxium-OS) | 2026-11-24 | GPL-2.0-only | A hobby kernel claiming its own code for the `APP000D` protocol "as documented by Linux's applespi"; the project has since moved to the Linux kernel and is tested in VMs | Not reusable (GPL); not opened beyond the header comment |
+| mac-precision-touchpad, `AmtPtpDeviceSpiKm` | Bingxing Wang (imbushuo) | [repo](https://github.com/imbushuo/mac-precision-touchpad) | 2024-01-07 | MIT for the SPI driver per its `LICENSE.md`; USB parts GPL | Windows Precision Touchpad driver on top of Apple's Boot Camp SPI driver | Already used for the multitouch frame facts |
+| kmouse_filter-AppleSPITrack-driver | fanxiushu | [repo](https://github.com/fanxiushu/kmouse_filter-AppleSPITrack-driver) | 2017-10-31 | none | Windows filter driver for the SPI trackpad | No license, do not use |
+| VoodooI2C and VoodooGPIO | VoodooI2C team | [org](https://github.com/VoodooI2C) | 2026-12-04 | GPL-3.0 | LPSS I2C and GPIO kexts for macOS on PCs; no SPI | GPL, existence only |
+| Linux `applespi`, macbook12-spi-driver | Ronald Tschalär, Federico Lorenzi, cb22 | [LKML cover letter](https://lore.kernel.org/lkml/20190205131557.GB4225@innovation.ch/T/) | in Linux since 5.3 | GPL-2.0 | The reference implementation | Not opened, per the licensing rule |
+| DarwinDumped, MacBookPro13,3 | khronokernel | [repo](https://github.com/khronokernel/DarwinDumped/tree/master/MacBookPro/MacBookPro13,3) | 2021-02-07 | none | ACPI tables, boot log and other dumps from a MacBookPro13,3 under macOS | Data only; the DSDT used by this repo was dumped from the target machine itself |
+
+## 5. PureDarwin and ravynOS activity
+
+- PureDarwin's main repo is busy: 100 commits between 2026-11-19 and 2026-12-04, mostly from Vali0004, with PRs merged by Jonathan McAvin. The 84 repositories in the PureDarwin org, 249 forks of the main repo, 140 PRs, 92 issues and 14 discussions contain nothing on Thunderbolt, MacBooks, SPI, LPSS, NCM beyond the original commit, or AX88179. The 17 forks with pushes after creation have no branch on those topics either: hariel1985's `hu/*` branches are Bluetooth, HID, xHCI interrupt IN and libSystem; TheNightmanCodeth's are Snapdragon; anurodhp's are XPC, launchd and HID hotplug LEDs.
+- Changes on `main` since this repo's pin `4edd63a` that touch the same code: [#245](https://github.com/PureDarwin/PureDarwin/pull/245) RavynXHCIPort interrupt IN endpoints on queued transfers; [#244](https://github.com/PureDarwin/PureDarwin/pull/244) "IOHIDEventDriver keyboards follow the kernel lock LEDs", which registers a `PDHIDEventQueue` LED handler for every keyboard `IOHIDEventDriver` drives and changes that handler's contract: it now runs "with the handler lock held" and "must not wait for a HID work loop". `NygAppleSPITopcase::ledsChanged` registers its own handler and waits on its work loop gate (`runAction`), so after a rebase the topcase keyboard would get two LED writers, and its own one breaks the new rule. Dropping it in favour of #244's path is likely the fix (not tried). [#246](https://github.com/PureDarwin/PureDarwin/pull/246) and [#247](https://github.com/PureDarwin/PureDarwin/pull/247) add `IOHIDResource` and `IOHIDUserDevice`. All five repo patches still apply to `main`'s files in order without rejects (dry run in a scratch copy, not built).
+- The CI commit check accepts trailers such as `Assisted-by`, and CONTRIBUTING lets automated PRs carry generated descriptions when their fixes are batched. CONTRIBUTING asks new contributors to discuss changes to existing kernel implementations first, in an issue or on Discord, and refuses code of unassured provenance. The repo's `PROVENANCE.md` files answer the second point.
+- PureDarwin issue [#241](https://github.com/PureDarwin/PureDarwin/issues/241) and discussions [#242](https://github.com/PureDarwin/PureDarwin/discussions/242), [#205](https://github.com/PureDarwin/PureDarwin/discussions/205) are other real-hardware and VM reports, none on a Mac.
+- ravynOS: its `darwin` branch uses XNU with RavynXHCIPort and RavynAHCIPort; last push 2026-09-06. Issue [#357](https://github.com/ravynsoft/ravynos/issues/357), "Support for BCM43xx found in older MacBooks", is open since 2026-03-02 and is the only Mac hardware item. No SPI, Thunderbolt or USB Ethernet work.
+- PureDarwin's Telegram channel ([t.me/s/puredarwin](https://t.me/s/puredarwin)) carries only news links; its website roadmap lists Wi-Fi, FreeBSD drivers on arm64, multi-display, a bigger boot KC, Wine, frameworks and pdpkgs, nothing on laptops or Macs.
+
+## Searches that found nothing
+
+Piece 1, open Darwin on Intel Macs:
+
+- `gh`: PureDarwin and ravynOS issue, PR and discussion titles and bodies for "MacBook", "iMac", "Thunderbolt", "keyboard", "trackpad", "hardware", "laptop" (only #243 and #60, the latter a 2020 "don't try it on a Mac" answer).
+- Web: "PureDarwin real hardware MacBook Pro boot 2026", "ravynOS MacBook Pro 2016 boot real hardware", `"PureDarwin" "MacBookPro" OR "MacBook Pro" xnu-loader`, `"PureDarwin" "MacBook Pro" 2016 OR 2017 OR "Touch Bar"` (Bing), `"PureDarwin" MacBook keyboard trackpad`, "NeoDarwin open source darwin distribution hardware", "Darling darlingserver kernel XNU real hardware boot".
+
+Piece 2, Thunderbolt xHCI:
+
+- `gh search commits` in PureDarwin/PureDarwin: "bridge window", "D3hot", "D3", "unassigned BAR", "BAR0", "Thunderbolt", "Alpine Ridge", "15d4", "reallocation", "RTL8168", "closed window", "power state".
+- `gh search code`: "kIOPCIConfigDeviceID 0xa12a" and similar; repo search "darwin kext xhci".
+- Web: `open source xHCI kext Thunderbolt 3 "15d4" Alpine Ridge hackintosh BAR`, `Alpine Ridge xHCI disappears D3hot BAR reset "NoSoftRst"`, `RavynXHCIPort Thunderbolt OR "Alpine Ridge" OR "behind bridge"`, `FreeBSD MacBook Pro 2016 Thunderbolt USB-C xhci not attaching`. Hackintosh results all rely on Apple's closed AppleUSBXHCI and ACPI patches.
+
+Piece 3, USB Ethernet:
+
+- `gh search repos`: "xnu kext ncm", "cdc ncm kext", "cdc ecm kext", "CDCNCM", "AppleUSBNCM", "usb ncm macos driver".
+- `gh search code`: `wNdpOutPayloadRemainder` (C++ and outside Linux paths), `NdpOutPayloadRemainder`: no XNU or macOS kext among the hits.
+- `gh search commits` in PureDarwin: "NCM", "PDUSBNCM", "USB Ethernet", "CDC", "AX88179" (only the original PDUSBNCM commit).
+- Web: "open source CDC NCM driver macOS kext github", `IOKit kext "NCM" USB ethernet open source IOEthernetController`, `AX88179A NCM mode datagram alignment 4 byte wNdpOutPayloadRemainder`, `"AX88179A" cdc_ncm tx alignment OR "payload remainder" OR "drops packets"`, `AX88179A NCM OpenBSD OR NetBSD OR Haiku`.
+
+Piece 4, SPI keyboard and LPSS SPI:
+
+- `gh search code`: "APP000D" (Linux copies, FreeBSD, hackintosh SSDTs, Syluxium only), "SSCR0 IOPCIDevice", "SSCR0 IOService", "lpss IOPCIDevice spi", "IOHIDDevice topcase", "0xa12a8086" (FreeBSD copies and one hackintosh injector), "atopcase kext", "IntelLPSS SPI xnu".
+- `gh search repos`: "VoodooSPI", "lpss spi", "SPI kext", "IOSPIFamily", "AppleSPI kext", "spi controller xnu", "applespi", "apple spi keyboard", "atopcase".
+- `gh search commits` in openbsd/src: "topcase", "Apple SPI", "satopcase", "macbook keyboard spi".
+- Haiku tree (2026-12-04): no `spi` bus or LPSS driver.
+- Web: "OpenBSD satopcase Apple SPI keyboard touchpad MacBook", `"APP000D" driver -linux`, `VoodooSPI OR "SPI keyboard" hackintosh kext MacBook 2016`, "Haiku OS MacBook Pro 2016 SPI keyboard trackpad driver", `"Intel LPSS" SPI controller driver macOS kext OR IOKit open source hackintosh`, "jcs openbsd ispi spi hid 2025", "jcs.org MacBook OpenBSD SPI keyboard topcase driver".
+
+Piece 5:
+
+- PureDarwin org repo list, fork and branch lists (above), Discussions, Telegram, website handbook (Status, Roadmap, Running on Real Hardware, x86_64 target), ravynsoft org repos, ravynOS issues, PRs and discussions.
+
+## Not searched
+
+- PureDarwin's Discord and Matrix space, where most discussion happens: they need an account.
+- X posts by @puredarwin beyond search snippets: need a login.
+- FreeBSD wiki `IntelMacTodo`: behind an Anubis bot check, which was not passed. A search snippet says it lists the Intel SPI driver and keyboard as working and the touchpad as unknown.
+- DuckDuckGo asked for a CAPTCHA after two queries; Bing and the built-in web search were used instead.
