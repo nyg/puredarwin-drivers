@@ -1,3 +1,5 @@
+The files in this repository are under the MIT License below, except the patches in `patches/`. Each patch changes a PureDarwin source file and is under that file's license, named on the patch's first line (`SPDX-License-Identifier`). The text of the MPL-2.0 is in `LICENSES/MPL-2.0.txt`.
+
 MIT License
 
 Copyright (c) 2026 nyg

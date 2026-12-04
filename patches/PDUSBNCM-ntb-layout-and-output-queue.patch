@@ -1,3 +1,4 @@
+SPDX-License-Identifier: MPL-2.0
 --- a/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.h
 +++ b/src/Kernel/Extensions/PDUSBNCM/PDUSBNCM.h
 @@ -5,6 +5,7 @@

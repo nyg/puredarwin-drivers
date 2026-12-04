@@ -15,17 +15,7 @@
         patch -p1 -d $out < ${./patches/RavynXHCIPort-bar0-in-bridge-window.patch}
         patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
-
-        cp -r ${./kexts/USBConfigSelect} $out/src/Kernel/Extensions/USBConfigSelect
-        echo 'add_subdirectory(USBConfigSelect)' >> $out/src/Kernel/Extensions/CMakeLists.txt
-        substituteInPlace $out/nix/lib/kexts.nix --replace-fail \
-          '{ name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }' \
-          '{ name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }
-          { name = "USBConfigSelect.kext"; dir = "USBConfigSelect"; headers = [ "IOUSBFamily" ]; arches = x86; }'
-
-        substituteInPlace $out/flake.nix --replace-fail \
-          'kexts = drmGpuKexts;' \
-          'kexts = drmGpuKexts; extraKexts = [ "USBConfigSelect.kext" ];'
+        patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
       '';
 
       pd = (import "${source}/flake.nix").outputs {
