@@ -45,6 +45,9 @@
           extraKexts = (old.extraKexts or [ ]) ++ map (kext: "${kext}.kext") spiKexts;
         });
         kc-stock = puredarwin.legacyPackages.${system}.kc.gpu;
+        loader = puredarwin.inputs.xnu-loader.packages.${system}.default.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/xnu-loader-gop-mode.patch ];
+        });
         kexts = pd.legacyPackages.${system}.kernel.kexts;
         default = self.packages.${system}.kc;
       };

@@ -1,0 +1,162 @@
+SPDX-License-Identifier: BSD-3-Clause
+--- a/include/boot.h
++++ b/include/boot.h
+@@ -228,6 +228,8 @@ EFI_STATUS boot_set_command_line(BootArgsState *state,  boot_args *args, const C
+ BOOLEAN boot_cmdline_csr_config(const CHAR8 *cmdline, UINT32 *out);
+ 
+ EFI_STATUS boot_build_args(AppContext *ctx, const CHAR8 *cmdline, MachoLoadResult *load_result, BootArgsState *state);
++const CHAR8 *boot_gop_modes(void);
++VOID boot_select_gop_mode(AppContext *ctx, const CHAR8 *cmdline);
+ 
+ /* Result of probing the firmware's GOP, in the widest form either boot_args
+  * flavour needs. found == FALSE means "no display", which is not an error. */
+--- a/src/boot.c
++++ b/src/boot.c
+@@ -311,6 +311,125 @@ BOOLEAN boot_cmdline_has_flag(const CHAR8 *cmdline, const CHAR8 *flag) {
+   return FALSE;
+ }
+ 
++static CHAR8 gop_modes_text[512];
++
++const CHAR8 *boot_gop_modes(void) {
++  return gop_modes_text;
++}
++
++static VOID gop_modes_append(UINTN *len, const CHAR8 *s) {
++  while (*s && *len + 1 < sizeof(gop_modes_text))
++    gop_modes_text[(*len)++] = *s++;
++  gop_modes_text[*len] = '\0';
++}
++
++static VOID gop_modes_append_u32(UINTN *len, UINT32 v) {
++  CHAR8 digits[10];
++  UINTN n = 0;
++  do {
++    digits[n++] = (CHAR8)('0' + v % 10);
++    v /= 10;
++  } while (v);
++  while (n && *len + 1 < sizeof(gop_modes_text))
++    gop_modes_text[(*len)++] = digits[--n];
++  gop_modes_text[*len] = '\0';
++}
++
++static BOOLEAN boot_cmdline_resolution(const CHAR8 *cmdline, const CHAR8 *key,
++                                       UINT32 *width, UINT32 *height) {
++  if (!cmdline || !key)
++    return FALSE;
++  UINTN klen = boot_ascii_len(key);
++  for (UINTN i = 0; cmdline[i]; i++) {
++    UINTN j = 0;
++    UINT32 w = 0, h = 0;
++    const CHAR8 *p;
++    if (i != 0 && cmdline[i - 1] != ' ')
++      continue;
++    while (j < klen && cmdline[i + j] == key[j])
++      j++;
++    if (j != klen)
++      continue;
++    p = cmdline + i + j;
++    while (*p >= '0' && *p <= '9')
++      w = w * 10 + (UINT32)(*p++ - '0');
++    if (*p != 'x')
++      return FALSE;
++    p++;
++    while (*p >= '0' && *p <= '9')
++      h = h * 10 + (UINT32)(*p++ - '0');
++    if (!w || !h || (*p && *p != ' '))
++      return FALSE;
++    *width = w;
++    *height = h;
++    return TRUE;
++  }
++  return FALSE;
++}
++
++/*
++ * gop-mode=WxH switches the GOP to that mode while the boot-info guard is
++ * still held, before the memory map, device tree and video info are taken.
++ * /chosen/gop-modes lists every mode as index:WxH (* the firmware's, /blt one
++ * with no linear framebuffer), then what gop-mode= did.
++ */
++VOID boot_select_gop_mode(AppContext *ctx, const CHAR8 *cmdline) {
++  EFI_GRAPHICS_OUTPUT_PROTOCOL *gop = NULL;
++  UINT32 want_w = 0, want_h = 0;
++  UINTN len = 0;
++
++  gop_modes_text[0] = '\0';
++  if (EFI_ERROR(uefi_call_wrapper(ctx->bs->LocateProtocol, 3,
++                                  &gEfiGraphicsOutputProtocolGuid, NULL, (VOID **)&gop)) ||
++      !gop || !gop->Mode)
++    return;
++
++  BOOLEAN want = boot_cmdline_resolution(cmdline, (const CHAR8 *)"gop-mode=", &want_w, &want_h);
++  UINT32 current = gop->Mode->Mode;
++  UINT32 pick = gop->Mode->MaxMode;
++
++  for (UINT32 m = 0; m < gop->Mode->MaxMode; m++) {
++    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *mi = NULL;
++    UINTN misz = 0;
++    if (EFI_ERROR(uefi_call_wrapper(gop->QueryMode, 4, gop, m, &misz, &mi)) || !mi)
++      continue;
++    BOOLEAN linear = mi->PixelFormat == PixelRedGreenBlueReserved8BitPerColor ||
++                     mi->PixelFormat == PixelBlueGreenRedReserved8BitPerColor;
++    if (len)
++      gop_modes_append(&len, (const CHAR8 *)" ");
++    gop_modes_append_u32(&len, m);
++    gop_modes_append(&len, (const CHAR8 *)":");
++    gop_modes_append_u32(&len, mi->HorizontalResolution);
++    gop_modes_append(&len, (const CHAR8 *)"x");
++    gop_modes_append_u32(&len, mi->VerticalResolution);
++    if (!linear)
++      gop_modes_append(&len, (const CHAR8 *)"/blt");
++    if (m == current)
++      gop_modes_append(&len, (const CHAR8 *)"*");
++    if (want && linear && pick == gop->Mode->MaxMode &&
++        mi->HorizontalResolution == want_w && mi->VerticalResolution == want_h)
++      pick = m;
++  }
++  log_info(L"gop: modes %a\r\n", gop_modes_text);
++
++  if (!want)
++    return;
++  if (pick == gop->Mode->MaxMode) {
++    log_info(L"gop: no linear %ux%u mode, keeping mode %u\r\n", want_w, want_h, current);
++    gop_modes_append(&len, (const CHAR8 *)" gop-mode=none");
++    return;
++  }
++  if (pick == current) {
++    gop_modes_append(&len, (const CHAR8 *)" gop-mode=current");
++    return;
++  }
++  EFI_STATUS status = uefi_call_wrapper(gop->SetMode, 2, gop, pick);
++  log_info(L"gop: SetMode(%u) %ux%u: %r\r\n", pick, want_w, want_h, status);
++  gop_modes_append(&len, EFI_ERROR(status) ? (const CHAR8 *)" gop-mode=failed:"
++                                           : (const CHAR8 *)" gop-mode=set:");
++  gop_modes_append_u32(&len, pick);
++}
++
+ EFI_STATUS boot_build_args(
+     AppContext *ctx,
+     const CHAR8 *cmdline,
+--- a/src/devtree.c
++++ b/src/devtree.c
+@@ -1238,6 +1238,8 @@ EFI_STATUS dt_build(
+ 
+   dt_prop_str(ctx, chosen, "name", "chosen");
+   dt_prop_str(ctx, chosen, "boot-args", boot_args);
++  if (boot_gop_modes()[0])
++    dt_prop_str(ctx, chosen, "gop-modes", boot_gop_modes());
+ 
+   /* kmutil panics "failed to get manifest properties" without /chosen/manifest-properties,
+    * then "non-sensical crypto hash method" without crypto-hash-method. */
+--- a/src/main.c
++++ b/src/main.c
+@@ -785,6 +785,8 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+   if (EFI_ERROR(status))
+     return status;
+ 
++  boot_select_gop_mode(&ctx, cmdline);
++
+   BootArgsState boot_state = {0};
+ 
+   ReleaseBootInfoGuard(&ctx, &bootinfo_guard_base, &bootinfo_guard_pages);
