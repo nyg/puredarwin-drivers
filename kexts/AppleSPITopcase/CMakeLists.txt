@@ -3,7 +3,7 @@ add_kext_bundle(AppleSPITopcase.kext INFO_PLIST Info.plist KERNEL_PRIVATE
 set_property(TARGET AppleSPITopcase.kext PROPERTY OUTPUT_NAME AppleSPITopcase)
 set_property(TARGET AppleSPITopcase.kext PROPERTY CXX_STANDARD 14)
 
-target_sources(AppleSPITopcase.kext PRIVATE NygAppleSPITopcase.cpp NygAppleSPITopcaseHID.cpp)
+target_sources(AppleSPITopcase.kext PRIVATE NygAppleSPITopcase.cpp NygAppleSPITopcaseHID.cpp NygTopcaseTrackpad.cpp)
 target_include_directories(AppleSPITopcase.kext PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../IOHIDFamily/IOHIDSystem
     ${CMAKE_CURRENT_SOURCE_DIR}/../IOHIDFamily/include

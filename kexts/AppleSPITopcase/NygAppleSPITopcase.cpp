@@ -21,6 +21,8 @@ enum {
     kInfoInterface = 0x02,
     kInfoDescriptor = 0x10,
     kKeyboardLEDReport = 0x01,
+    kTrackpadModeReport = 0x02,
+    kTrackpadMultitouch = 0x01,
 };
 
 struct __attribute__((packed)) TopcasePacket {
@@ -79,6 +81,7 @@ static const UInt32 kBusyPollMs = 8;
 static const UInt32 kDrainMax = 16;
 static const UInt32 kStormLimit = 50;
 static const UInt32 kUnknownMessagesLogged = 20;
+static const UInt32 kButtonChangesLogged = 40;
 
 static UInt16
 infoType(UInt8 info)
@@ -240,6 +243,7 @@ NygAppleSPITopcase::timerFired(OSObject *owner, IOTimerEventSource *sender)
     if (!self->fUp) {
         self->fUp = true;
         self->bringUp();
+        self->switchTrackpadMode();
         self->publishDevices();
         if (self->startInterrupt()) {
             return;
@@ -338,6 +342,19 @@ NygAppleSPITopcase::bringUp(void)
 }
 
 void
+NygAppleSPITopcase::switchTrackpadMode(void)
+{
+    const UInt8 report[2] = { kTrackpadModeReport, kTrackpadMultitouch };
+
+    if (interfaceFor(kDeviceTrackpad)->descriptorLength == 0) {
+        return;
+    }
+    fMultitouch = send(kDeviceTrackpad, setReportType(kDeviceTrackpad, kTrackpadModeReport), 0, report, sizeof(report),
+                       sizeof(report));
+    IOLog("AppleSPITopcase: trackpad %s\n", fMultitouch ? "in multitouch mode" : "stays in boot mouse mode");
+}
+
+void
 NygAppleSPITopcase::publishDevices(void)
 {
     for (UInt8 device = kDeviceKeyboard; device <= kDeviceTrackpad; device++) {
@@ -346,8 +363,13 @@ NygAppleSPITopcase::publishDevices(void)
             IOLog("AppleSPITopcase: device %u has no report descriptor\n", device);
             continue;
         }
-        NygAppleSPITopcaseHID *hid = NygAppleSPITopcaseHID::withInterface(device, iface->country, iface->descriptor,
-                                                                          iface->descriptorLength, &fInfo);
+        const UInt8 *descriptor = iface->descriptor;
+        UInt32 descriptorLength = iface->descriptorLength;
+        if (device == kDeviceTrackpad && fMultitouch) {
+            descriptor = NygTopcaseTrackpad::descriptor(&descriptorLength);
+        }
+        NygAppleSPITopcaseHID *hid = NygAppleSPITopcaseHID::withInterface(device, iface->country, descriptor,
+                                                                          descriptorLength, &fInfo);
         if (hid == NULL || !hid->attach(this)) {
             OSSafeReleaseNULL(hid);
             continue;
@@ -539,7 +561,9 @@ NygAppleSPITopcase::handleMessage(UInt8 device, UInt8 direction, const UInt8 *me
 
     const UInt8 *payload = message + sizeof(*header);
     UInt32 size = header->length;
-    if ((device == kDeviceKeyboard || device == kDeviceTrackpad) && header->type == reportType(device)) {
+    if (device == kDeviceTrackpad && header->type == reportType(device) && fMultitouch) {
+        handleTrackpad(payload, size);
+    } else if ((device == kDeviceKeyboard || device == kDeviceTrackpad) && header->type == reportType(device)) {
         iface = interfaceFor(device);
         if (iface->hid != NULL) {
             iface->hid->input(payload, size);
@@ -574,6 +598,33 @@ NygAppleSPITopcase::handleMessage(UInt8 device, UInt8 direction, const UInt8 *me
         snprintf(what, sizeof(what), "device 0x%02x type 0x%04x argument 0x%02x", device, header->type,
                  header->argument);
         logHex(what, payload, size);
+    }
+}
+
+void
+NygAppleSPITopcase::handleTrackpad(const UInt8 *payload, UInt32 size)
+{
+    NygAppleSPITopcaseHID *hid = interfaceFor(kDeviceTrackpad)->hid;
+    UInt8 reports[NygTopcaseTrackpad::kMaxReports][NygTopcaseTrackpad::kReportLength];
+    char what[32];
+
+    if (!NygTopcaseTrackpad::isFrame(size)) {
+        if (++fOtherTrackpadReports <= kUnknownMessagesLogged) {
+            snprintf(what, sizeof(what), "trackpad report of %u bytes", size);
+            logHex(what, payload, size < 64 ? size : 64);
+        }
+        return;
+    }
+    UInt32 count = fTrackpad.convert(payload, size, reports);
+    for (UInt32 i = 0; i < count; i++) {
+        if (reports[i][1] != fLastButtons && ++fButtonChanges <= kButtonChangesLogged) {
+            IOLog("AppleSPITopcase: trackpad buttons 0x%x, %u fingers of %u\n", reports[i][1], fTrackpad.fingers(),
+                  payload[30]);
+        }
+        fLastButtons = reports[i][1];
+        if (hid != NULL) {
+            hid->input(reports[i], sizeof(reports[i]));
+        }
     }
 }
 

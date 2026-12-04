@@ -12,6 +12,7 @@
 
 #include "NygAppleSPITopcaseHID.h"
 #include "NygSPIController.h"
+#include "NygTopcaseTrackpad.h"
 
 class NygAppleSPITopcase : public IOService {
     OSDeclareDefaultStructors(NygAppleSPITopcase);
@@ -40,6 +41,7 @@ private:
     static IOReturn setLEDs(OSObject *owner, void *leds, void *, void *, void *);
     bool evaluate(const char *method, const UInt64 *argument, UInt64 *result);
     void bringUp(void);
+    void switchTrackpadMode(void);
     void publishDevices(void);
     bool startInterrupt(void);
     UInt32 drain(void);
@@ -47,6 +49,7 @@ private:
     Read readPacket(void);
     void handlePacket(void);
     void handleMessage(UInt8 device, UInt8 direction, const UInt8 *message, UInt32 length);
+    void handleTrackpad(const UInt8 *payload, UInt32 size);
     Interface *interfaceFor(UInt8 device);
     void problem(const char *what);
     void logHex(const char *what, const UInt8 *bytes, UInt32 length);
@@ -57,17 +60,22 @@ private:
     IOInterruptEventSource *fInterrupt;
     IOCommandGate *fGate;
     NygTopcaseInfo fInfo;
+    NygTopcaseTrackpad fTrackpad;
     Interface fInterfaces[kInterfaces];
     UInt8 fChipSelect;
+    UInt8 fLastButtons;
     UInt8 fSequence;
     bool fUp;
     bool fBooted;
     bool fReplied;
     bool fPolling;
     bool fLEDHandler;
+    bool fMultitouch;
     UInt32 fEmptyInterrupts;
     UInt32 fProblems;
     UInt32 fUnknownMessages;
+    UInt32 fButtonChanges;
+    UInt32 fOtherTrackpadReports;
     UInt32 fMessageLength;
     UInt8 fMessage[kMessageSize];
     UInt8 fTx[kPacketSize];
