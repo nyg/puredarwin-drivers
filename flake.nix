@@ -14,6 +14,7 @@
         cp -r ${puredarwin} $out
         chmod -R u+w $out
 
+        patch -p1 -d $out < ${./patches/fbsdkpi-acpi-tables-in-shared-library.patch}
         patch -p1 -d $out < ${./patches/RavynXHCIPort-bar0-in-bridge-window.patch}
         patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
