@@ -8,6 +8,8 @@
       system = "x86_64-linux";
       pkgs = puredarwin.inputs.nixpkgs.legacyPackages.${system};
 
+      spiKexts = [ "SPIFamily" "IntelLPSSSPI" "AppleSPITopcase" ];
+
       source = pkgs.runCommand "puredarwin-with-drivers-source" { } ''
         cp -r ${puredarwin} $out
         chmod -R u+w $out
@@ -16,15 +18,8 @@
         patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
-      '';
-
-      spiKexts = [ "SPIFamily" "IntelLPSSSPI" "AppleSPITopcase" ];
-
-      sourceWithSpi = pkgs.runCommand "puredarwin-with-spi-drivers-source" { } ''
-        cp -r ${source} $out
-        chmod -R u+w $out
-
         patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
+
         cp ${./kexts}/ACPISPI/ACPISPI.cpp ${./kexts}/SPIFamily/include/NygSPI.h $out/src/Kernel/Extensions/PDACPIPlatform/
         for kext in ${toString spiKexts}; do
           cp -r ${./kexts}/$kext $out/src/Kernel/Extensions/
@@ -38,17 +33,14 @@
           { name = "AppleSPITopcase.kext"; dir = "AppleSPITopcase"; headers = [ "SPIFamily" "IOHIDFamily" ]; arches = x86; }'
       '';
 
-      puredarwinFrom = src: (import "${src}/flake.nix").outputs {
-        self = puredarwin // { outPath = src; };
+      pd = (import "${source}/flake.nix").outputs {
+        self = puredarwin // { outPath = source; };
         inherit (puredarwin.inputs) nixpkgs iig-tools kc-tools xnu-loader corecrypto-src pd-sb-key;
       };
-      pd = puredarwinFrom source;
-      pdSpi = puredarwinFrom sourceWithSpi;
     in
     {
       packages.${system} = {
-        kc = pd.legacyPackages.${system}.kc.gpu;
-        kc-spi = pdSpi.legacyPackages.${system}.kc.gpu.override (old: {
+        kc = pd.legacyPackages.${system}.kc.gpu.override (old: {
           extraKexts = (old.extraKexts or [ ]) ++ map (kext: "${kext}.kext") spiKexts;
         });
         kc-stock = puredarwin.legacyPackages.${system}.kc.gpu;
