@@ -11,6 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
+- A readable desktop on the Retina display, at half the firmware's resolution each way (see [Display](#display)). With no GPU driver it is drawn on the CPU, so moving windows is not smooth.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -33,7 +34,8 @@ The patches change PureDarwin's own drivers:
 
 - `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
 - `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
-- `fbsdkpi-acpi-tables-in-shared-library.patch`: drivers that share PureDarwin's FreeBSD/Linux compatibility layer can read ACPI tables, so amdgpu finds the Radeon Pro 450's VBIOS in the firmware's VFCT table instead of stopping with "Unable to locate a BIOS ROM". amdgpu then loads its firmware and starts the display code, and the Mac hangs while it detects the internal panel; that is not solved yet.
+- `PDDRMDevice-polaris-has-no-psp.patch`: PureDarwin's AMD GPU glue no longer rejects Polaris GPUs, which have no PSP, before amdgpu runs.
+- `fbsdkpi-acpi-tables-in-shared-library.patch`: drivers that share PureDarwin's FreeBSD/Linux compatibility layer can read ACPI tables, so amdgpu finds the Radeon Pro 450's VBIOS in the firmware's VFCT table instead of stopping with "Unable to locate a BIOS ROM". amdgpu then loads its firmware and starts the display code, and the Mac hangs while it detects the internal panel (see [Display](#display)).
 
 ## Build
 
@@ -43,7 +45,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, and `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles.
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, and `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)).
 
 ## Install
 
@@ -55,6 +57,13 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
 
+`scripts/install-loader.sh` puts a `loader` build on the EFI system partition the same way, saving the loader and `boot-args.txt` it replaces first. A third argument `WxH` adds `gop-mode=WxH` to `boot-args.txt`, and the loader then switches the firmware's video mode to it before starting the kernel; `-` removes it. Either way the loader lists the firmware's modes in the device tree: `ioreg -p IODeviceTree -n chosen` shows them as `gop-modes`. On the MacBook Pro the firmware offers only one mode, so this does not help there.
+
+```bash
+nix build .#loader
+scripts/install-loader.sh result /dev/nvme0n1p3 1440x900
+```
+
 `scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.
 
 ## Keyboard backlight
@@ -63,6 +72,18 @@ The backlight starts at 50 % at each boot. Change it in percent, from 0 (off) to
 
 ```bash
 sysctl -w machdep.keyboard_backlight=30
+```
+
+## Display
+
+Apple's firmware gives PureDarwin a single video mode on the Radeon Pro 450, 3360×2100, which the GPU scales down to the 2880×1800 panel, and PureDarwin's AMD driver, amdgpu, does not get this GPU running yet. So the desktop is drawn on the CPU into the firmware's framebuffer, and everything is tiny.
+
+With the patches here amdgpu gets as far as detecting the internal panel, and the Mac hangs there, less than a second after amdgpu starts. Until that is solved, turn amdgpu off by adding `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition.
+
+`patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch` changes PureDarwin's firmware framebuffer driver in two ways. The compositor now gets the framebuffer mapped write-combined; it was mapped uncached, at about 13 MB/s. And the driver offers a second mode at half the size each way, 1680×1050: in it the compositor draws into two buffers in memory and flips them, and the driver doubles each changed row onto the screen. To use that mode, put this line in PureDarwin's `/etc/neuswc.env` and restart:
+
+```bash
+NEUSWC_ENV="SWC_DISPLAY_MODE=1680x1050"
 ```
 
 ## Licence
