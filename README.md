@@ -12,7 +12,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
 - Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP (see [Wi-Fi](#wi-fi)).
-- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 50 frames per second instead of 10.
+- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 58 frames per second instead of 10, and at 60 with this repository's `neuswc` build.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -35,7 +35,7 @@ Each driver folder has a `PROVENANCE.md` saying which sources were read and how 
 
 ### Patches
 
-The patches change PureDarwin's own drivers:
+The patches change PureDarwin's own drivers and its compositor:
 
 - `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
 - `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
@@ -43,6 +43,7 @@ The patches change PureDarwin's own drivers:
 - `fbsdkpi-acpi-tables-in-shared-library.patch`: drivers that share PureDarwin's FreeBSD/Linux compatibility layer can read ACPI tables, so amdgpu finds the Radeon Pro 450's VBIOS in the firmware's VFCT table instead of stopping with "Unable to locate a BIOS ROM". amdgpu then loads its firmware and starts the display code.
 - `PDDRMamdgpu-optimize-dce-calcs.patch`: PureDarwin builds without optimisation, and then amdgpu's bandwidth check for DCE 11 GPUs (`calculate_bandwidth` in `dce_calcs.c`) takes 17 KB of stack, so the Mac panicked with a kernel stack overflow when PureDarwin's framebuffer first asked amdgpu for the panel's modes. The patch compiles that file with `-O2`, which brought the frame under 400 bytes, and with `-mno-implicit-float`, so the optimiser does not move data through SSE registers, which kernel code must leave alone outside `kernel_fpu_begin`.
 - `IO80211Controller-drops-are-not-errors.patch`: when a Wi-Fi driver's send queue is full, the frame is dropped silently instead of failing `send()` with "Operation not permitted", which closed TCP connections under load.
+- `neuswc-cursor-damage-only.patch`: PureDarwin's compositor, `neuswc`, redrew the whole screen whenever the pointer moved. It now redraws only where the cursor was and where it is, which its present step already handles; a dragged window then redraws only its old and new place, and the drag keeps up with the display's 60 Hz. This patch is not in the kernel collection: the flake's `neuswc` output builds the compositor with it (see [Display](#display)).
 
 ## Build
 
@@ -52,7 +53,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)), and `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)).
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)), `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)), and `neuswc` PureDarwin's compositor with `patches/neuswc-cursor-damage-only.patch` (see [Display](#display)).
 
 ## Install
 
@@ -63,6 +64,13 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 ```
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
+
+Two options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set.
+
+```bash
+nix build .#neuswc -o result-neuswc
+scripts/install.sh --neuswc result-neuswc --neuswc-env result /dev/nvme0n1p3 /dev/nvme0n1p4
+```
 
 `scripts/install-loader.sh` puts a `loader` build on the EFI system partition the same way, saving the loader and `boot-args.txt` it replaces first. A third argument `WxH` adds `gop-mode=WxH` to `boot-args.txt`, and the loader then switches the firmware's video mode to it before starting the kernel; `-` removes it. Either way the loader lists the firmware's modes in the device tree: `ioreg -p IODeviceTree -n chosen` shows them as `gop-modes`. On the MacBook Pro the firmware offers only one mode, so this does not help there.
 
@@ -103,9 +111,11 @@ sysctl -w machdep.keyboard_backlight=30
 
 ## Display
 
-With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. The compositor, `neuswc`, composites on the GPU unless PureDarwin's `/etc/neuswc.env` sets `ARGON_GFX=cpu`, with Mesa's radeonsi drawing straight into those buffers: a dragged window moves at 42 to 52 frames per second, against 10 with `ARGON_GFX=cpu`.
+With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. The compositor, `neuswc`, composites on the GPU unless PureDarwin's `/etc/neuswc.env` sets `ARGON_GFX=cpu`, with Mesa's radeonsi drawing straight into those buffers: a dragged window moves at about 58 frames per second, against 10 with `ARGON_GFX=cpu`.
 
-To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, create it with these two lines. Then restart.
+PureDarwin's `neuswc` redraws the whole screen each time the pointer moves, so every frame of a drag costs a full-screen composite, about 9 ms of GPU time on the Radeon Pro 450, and about one frame in thirty misses its vblank. The flake's `neuswc` output redraws only around the cursor and the moved window; a drag then runs at 60 frames per second. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot.
+
+To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, `scripts/install.sh --neuswc-env` creates it with these two lines, or create it yourself. Then restart.
 
 ```bash
 NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"

@@ -65,6 +65,10 @@
           fi
           cp ${pkgs.linux-firmware.src}/LICENSES/LICENCE.broadcom_bcm43xx* $fw/
         '';
+        neuswc = puredarwin.legacyPackages.${system}.pd.x86_64.neuswc.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/neuswc-cursor-damage-only.patch ];
+          patchFlags = [ "-p4" ];
+        });
         default = self.packages.${system}.kc;
       };
 
