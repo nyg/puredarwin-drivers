@@ -2,9 +2,29 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 <kc-dir> <disk-image | esp-device root-device>" >&2
+    echo "usage: $0 [--neuswc <neuswc-dir>] [--neuswc-env] <kc-dir> <disk-image | esp-device root-device>" >&2
     exit 2
 }
+
+neuswc=
+write_env=
+while [ $# -gt 0 ]; do
+    case $1 in
+        --neuswc)
+            [ $# -ge 2 ] || usage
+            neuswc=$2
+            shift 2
+            ;;
+        --neuswc-env)
+            write_env=1
+            shift
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+[ -z "$neuswc" ] || [ -f "$neuswc/bin/neuswc" ] || { echo "$neuswc has no bin/neuswc" >&2; exit 1; }
 
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 kc=$1
@@ -34,10 +54,14 @@ sudo mount "$root" "$mnt/root"
 
 kernel=$mnt/esp/EFI/BOOT/kernel
 aux=$mnt/root/Library/KernelCollections/AuxiliaryKernelExtensions.kc
+compositor=$mnt/root/bin/neuswc
+[ -z "$neuswc" ] || [ -f "$compositor" ] || { echo "$root has no /bin/neuswc" >&2; exit 1; }
+
 backup=$HOME/pd-backup/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$backup"
 cp "$kernel" "$backup/kernel"
 cp "$aux" "$backup/AuxiliaryKernelExtensions.kc"
+[ -z "$neuswc" ] || cp "$compositor" "$backup/neuswc"
 echo "backup in $backup"
 
 sudo cp "$kc/kernel" "$kernel"
@@ -47,3 +71,24 @@ sync
 cmp "$kc/kernel" "$kernel"
 cmp "$kc/aux.kc" "$aux"
 sha256sum "$kernel" "$aux"
+
+if [ -n "$neuswc" ]; then
+    sudo cp "$neuswc/bin/neuswc" "$compositor"
+    sync
+    cmp "$neuswc/bin/neuswc" "$compositor"
+    sha256sum "$compositor"
+fi
+
+env=$mnt/root/etc/neuswc.env
+if [ -e "$env" ]; then
+    [ -z "$write_env" ] || echo "/etc/neuswc.env exists, left as it is"
+    for var in SWC_WAIT_HW_FB SWC_DISPLAY_MODE; do
+        grep -Eq "^[^#]*$var=" "$env" || echo "/etc/neuswc.env does not set $var: see Display in README.md" >&2
+    done
+elif [ -n "$write_env" ]; then
+    printf '%s\n' 'NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"' 'NEUSWC_LOG=/var/log/neuswc.log' | sudo tee "$env" >/dev/null
+    touch "$backup/neuswc.env.created"
+    echo "wrote /etc/neuswc.env, which did not exist: delete it to undo"
+else
+    echo "no /etc/neuswc.env: --neuswc-env writes one, see Display in README.md" >&2
+fi

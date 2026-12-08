@@ -52,6 +52,10 @@
           patches = (old.patches or [ ]) ++ [ ./patches/xnu-loader-gop-mode.patch ];
         });
         kexts = pd.legacyPackages.${system}.kernel.kexts;
+        neuswc = puredarwin.legacyPackages.${system}.pd.x86_64.neuswc.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/neuswc-cursor-damage-only.patch ];
+          patchFlags = [ "-p4" ];
+        });
         default = self.packages.${system}.kc;
       };
 
