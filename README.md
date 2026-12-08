@@ -11,7 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
-- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor still draws on the CPU, so moving windows is not smooth.
+- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor draws on the GPU, so a dragged window moves at about 50 frames per second instead of 10.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -77,7 +77,7 @@ sysctl -w machdep.keyboard_backlight=30
 
 ## Display
 
-With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. It still composites on the CPU. The line below in PureDarwin's `/etc/neuswc.env` picks 1680×1050, half the panel each way; restart after changing it.
+With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. The compositor, `neuswc`, also composites on the GPU by default, with Mesa's radeonsi drawing straight into those buffers: a dragged window moves at 42 to 52 frames per second, against 10 on the CPU. `ARGON_GFX=cpu` in `/etc/neuswc.env` makes it composite on the CPU again. The line below in PureDarwin's `/etc/neuswc.env` picks 1680×1050, half the panel each way; restart after changing it.
 
 ```bash
 NEUSWC_ENV="SWC_DISPLAY_MODE=1680x1050"
