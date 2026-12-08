@@ -1,6 +1,6 @@
 # puredarwin-drivers
 
-Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change.
+Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change, and the Wi-Fi driver's files that follow OpenBSD's `bwfm` also keep its ISC notice.
 
 The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's `PROVENANCE.md` lists what was read, and the work was tested step by step on the MacBook.
 
@@ -11,6 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
+- Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP (see [Wi-Fi](#wi-fi)).
 - The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 58 frames per second instead of 10, and at 60 with this repository's `neuswc` build.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
@@ -26,6 +27,10 @@ The keyboard and trackpad are Apple's SPI "topcase", behind the SPI controller o
 - `kexts/IntelLPSSSPI`: the SPI controller driver for Sunrise Point (100-series PCH), PCI IDs `8086:a129`, `8086:a12a`, `8086:9d29` and `8086:9d2a`.
 - `kexts/AppleSPITopcase`: talks to the topcase (ACPI `APP000D`), publishes the keyboard and trackpad as HID devices, switches the trackpad to multitouch and turns its frames into pointer, scroll and button reports.
 
+The Wi-Fi card is a Broadcom BCM43602 (PCI `14e4:43ba`) that runs its own firmware ("FullMAC"):
+
+- `kexts/BroadcomFullMAC`: loads the firmware and its NVRAM file, talks to the card over PCIe with Broadcom's "msgbuf" rings, and plugs into PureDarwin's `IO80211Family`, so `wifiutil` scans and joins networks through net80211 and frames reach the network stack as Ethernet.
+
 Each driver folder has a `PROVENANCE.md` saying which sources were read and how the driver was written without GPL code.
 
 ### Patches
@@ -37,6 +42,7 @@ The patches change PureDarwin's own drivers and its compositor:
 - `PDDRMDevice-polaris-has-no-psp.patch`: PureDarwin's AMD GPU glue no longer rejects Polaris GPUs, which have no PSP, before amdgpu runs.
 - `fbsdkpi-acpi-tables-in-shared-library.patch`: drivers that share PureDarwin's FreeBSD/Linux compatibility layer can read ACPI tables, so amdgpu finds the Radeon Pro 450's VBIOS in the firmware's VFCT table instead of stopping with "Unable to locate a BIOS ROM". amdgpu then loads its firmware and starts the display code.
 - `PDDRMamdgpu-optimize-dce-calcs.patch`: PureDarwin builds without optimisation, and then amdgpu's bandwidth check for DCE 11 GPUs (`calculate_bandwidth` in `dce_calcs.c`) takes 17 KB of stack, so the Mac panicked with a kernel stack overflow when PureDarwin's framebuffer first asked amdgpu for the panel's modes. The patch compiles that file with `-O2`, which brought the frame under 400 bytes, and with `-mno-implicit-float`, so the optimiser does not move data through SSE registers, which kernel code must leave alone outside `kernel_fpu_begin`.
+- `IO80211Controller-drops-are-not-errors.patch`: when a Wi-Fi driver's send queue is full, the frame is dropped silently instead of failing `send()` with "Operation not permitted", which closed TCP connections under load.
 - `neuswc-cursor-damage-only.patch`: PureDarwin's compositor, `neuswc`, redrew the whole screen whenever the pointer moved. It now redraws only where the cursor was and where it is, which its present step already handles; a dragged window then redraws only its old and new place, and the drag keeps up with the display's 60 Hz. This patch is not in the kernel collection: the flake's `neuswc` output builds the compositor with it (see [Display](#display)).
 
 ## Build
@@ -47,7 +53,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)), and `neuswc` PureDarwin's compositor with `patches/neuswc-cursor-damage-only.patch` (see [Display](#display)).
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `4edd63a`, applies the patches and adds the kexts to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)), `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)), and `neuswc` PureDarwin's compositor with `patches/neuswc-cursor-damage-only.patch` (see [Display](#display)).
 
 ## Install
 
@@ -74,6 +80,26 @@ scripts/install-loader.sh result /dev/nvme0n1p3 1440x900
 ```
 
 `scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.
+
+## Wi-Fi
+
+The card needs Broadcom's firmware and a board-specific NVRAM file in `/Library/Firmware/brcm/` on PureDarwin's root partition; neither is in this repository. `scripts/install-firmware.sh` copies the firmware from the flake's `firmware` output and the NVRAM file from a Linux installation on the same Mac (by default `/usr/lib/firmware/brcm/brcmfmac43602-pcie.txt`, or the path given as a third argument):
+
+```bash
+nix build .#firmware -o result-firmware
+scripts/install-firmware.sh result-firmware /dev/nvme0n1p4
+```
+
+`kexts/BroadcomFullMAC/PROVENANCE.md` says where the NVRAM file used on the MacBook came from. Then, in PureDarwin:
+
+```bash
+wifiutil on
+wifiutil scan
+wifiutil join <network> <passphrase>
+ipconfig set en1 DHCP
+```
+
+`wifiutil join` saves the network, and later `wifiutil join <network>` alone uses the saved passphrase. PureDarwin gives a network service only to the interfaces it finds when it first sets up its network configuration, so the Wi-Fi interface (`en1` here) gets no address by itself; `ipconfig set en1 DHCP` starts DHCP on it until the next boot. The boot-arg `nygbcm=0` keeps the driver from starting, and `nygbcmdebug=1` makes it log its firmware commands, events, link changes, up to 20 frames each way per second, a line of counters every second, and any of its paths stuck for 3 seconds; with `nygbcmdebug=2` it also panics when one is stuck for 20 seconds, so the reason shows on screen.
 
 ## Keyboard backlight
 
@@ -102,4 +128,4 @@ To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's
 
 ## Licence
 
-MIT, except the patches: each changes a PureDarwin file and keeps that file's licence, named on the patch's first line. See `LICENSE`.
+MIT, except two cases. Each patch changes a PureDarwin file and keeps that file's licence, named on the patch's first line. The files of `kexts/BroadcomFullMAC` that follow OpenBSD's `bwfm` are under MIT and ISC and carry `bwfm`'s notice. See `LICENSE`.
