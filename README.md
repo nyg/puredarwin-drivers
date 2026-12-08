@@ -59,11 +59,11 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
 
-Where the root partition has no `/etc/neuswc.env`, the script writes one that makes the desktop wait for amdgpu's framebuffer and draw at 1680×1050 (see [Display](#display)); where it has one, the script leaves it as it is and says which of those two settings it lacks. With `--neuswc` and a build of the flake's `neuswc` output before the other arguments, it also puts that compositor in `/bin/neuswc`, saving the old one with the other files:
+Two options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set.
 
 ```bash
 nix build .#neuswc -o result-neuswc
-scripts/install.sh --neuswc result-neuswc result /dev/nvme0n1p3 /dev/nvme0n1p4
+scripts/install.sh --neuswc result-neuswc --neuswc-env result /dev/nvme0n1p3 /dev/nvme0n1p4
 ```
 
 `scripts/install-loader.sh` puts a `loader` build on the EFI system partition the same way, saving the loader and `boot-args.txt` it replaces first. A third argument `WxH` adds `gop-mode=WxH` to `boot-args.txt`, and the loader then switches the firmware's video mode to it before starting the kernel; `-` removes it. Either way the loader lists the firmware's modes in the device tree: `ioreg -p IODeviceTree -n chosen` shows them as `gop-modes`. On the MacBook Pro the firmware offers only one mode, so this does not help there.
@@ -89,7 +89,7 @@ With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. 
 
 PureDarwin's `neuswc` redraws the whole screen each time the pointer moves, so every frame of a drag costs a full-screen composite, about 9 ms of GPU time on the Radeon Pro 450, and about one frame in thirty misses its vblank. The flake's `neuswc` output redraws only around the cursor and the moved window; a drag then runs at 60 frames per second. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot.
 
-To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, `scripts/install.sh` creates it with these two lines, or create it yourself. Then restart.
+To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, `scripts/install.sh --neuswc-env` creates it with these two lines, or create it yourself. Then restart.
 
 ```bash
 NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
