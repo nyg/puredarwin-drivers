@@ -30,7 +30,7 @@ Each driver folder has a `PROVENANCE.md` saying which sources were read and how 
 
 ### Patches
 
-The patches change PureDarwin's own drivers:
+The patches change PureDarwin's own drivers and its compositor:
 
 - `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
 - `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
@@ -80,10 +80,10 @@ sysctl -w machdep.keyboard_backlight=30
 
 With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. The compositor, `neuswc`, composites on the GPU unless PureDarwin's `/etc/neuswc.env` sets `ARGON_GFX=cpu`, with Mesa's radeonsi drawing straight into those buffers: a dragged window moves at about 58 frames per second, against 10 with `ARGON_GFX=cpu`.
 
-PureDarwin's `neuswc` redraws the whole screen each time the pointer moves, so every frame of a drag costs a full-screen composite, about 9 ms of GPU time on the Radeon Pro 450, and about one frame in thirty misses its vblank. The flake's `neuswc` output redraws only around the cursor and the moved window; a drag then runs at 60 frames per second. To use it, build it and copy its `bin/neuswc` over PureDarwin's `/bin/neuswc`, keeping the old one, then restart the desktop or reboot:
+PureDarwin's `neuswc` redraws the whole screen each time the pointer moves, so every frame of a drag costs a full-screen composite, about 9 ms of GPU time on the Radeon Pro 450, and about one frame in thirty misses its vblank. The flake's `neuswc` output redraws only around the cursor and the moved window; a drag then runs at 60 frames per second. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc`, keeping the old one, then restart the desktop or reboot:
 
 ```bash
-nix build .#neuswc
+nix build .#neuswc -o result-neuswc
 ```
 
 To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, create it with these two lines. Then restart.
