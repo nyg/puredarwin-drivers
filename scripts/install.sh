@@ -2,9 +2,17 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 <kc-dir> <disk-image | esp-device root-device>" >&2
+    echo "usage: $0 [--neuswc <neuswc-dir>] <kc-dir> <disk-image | esp-device root-device>" >&2
     exit 2
 }
+
+neuswc=
+if [ "${1:-}" = --neuswc ]; then
+    [ $# -ge 2 ] || usage
+    neuswc=$2
+    shift 2
+    [ -f "$neuswc/bin/neuswc" ] || { echo "$neuswc has no bin/neuswc" >&2; exit 1; }
+fi
 
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 kc=$1
@@ -47,3 +55,21 @@ sync
 cmp "$kc/kernel" "$kernel"
 cmp "$kc/aux.kc" "$aux"
 sha256sum "$kernel" "$aux"
+
+if [ -n "$neuswc" ]; then
+    cp "$mnt/root/bin/neuswc" "$backup/neuswc"
+    sudo cp "$neuswc/bin/neuswc" "$mnt/root/bin/neuswc"
+    sync
+    cmp "$neuswc/bin/neuswc" "$mnt/root/bin/neuswc"
+    sha256sum "$mnt/root/bin/neuswc"
+fi
+
+env=$mnt/root/etc/neuswc.env
+if [ -e "$env" ]; then
+    for var in SWC_WAIT_HW_FB SWC_DISPLAY_MODE; do
+        grep -q "$var=" "$env" || echo "/etc/neuswc.env has no $var: see Display in README.md" >&2
+    done
+else
+    printf '%s\n' 'NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"' 'NEUSWC_LOG=/var/log/neuswc.log' | sudo tee "$env" >/dev/null
+    echo "wrote /etc/neuswc.env"
+fi
