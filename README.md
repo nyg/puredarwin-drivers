@@ -1,6 +1,6 @@
 # puredarwin-drivers
 
-Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change.
+Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change, and the Wi-Fi driver's files that follow OpenBSD's `bwfm` also keep its ISC notice.
 
 The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's `PROVENANCE.md` lists what was read, and the work was tested step by step on the MacBook.
 
@@ -128,4 +128,4 @@ To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's
 
 ## Licence
 
-MIT, except the patches: each changes a PureDarwin file and keeps that file's licence, named on the patch's first line. See `LICENSE`.
+MIT, except two cases. Each patch changes a PureDarwin file and keeps that file's licence, named on the patch's first line. The files of `kexts/BroadcomFullMAC` that follow OpenBSD's `bwfm` are under MIT and ISC and carry `bwfm`'s notice. See `LICENSE`.

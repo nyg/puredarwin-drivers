@@ -43,6 +43,7 @@ void bcm_bus_mark(void *bus, int site, int phase);
 
 struct bcm_wifi *bcm_wifi_attach(void *bus);
 struct ieee80211com *bcm_wifi_ic(struct bcm_wifi *sc);
+void bcm_wifi_stop(struct bcm_wifi *sc);
 void bcm_wifi_detach(struct bcm_wifi *sc);
 void bcm_wifi_event(struct bcm_wifi *sc, mbuf_t m);
 void bcm_wifi_frame(struct bcm_wifi *sc, mbuf_t m);

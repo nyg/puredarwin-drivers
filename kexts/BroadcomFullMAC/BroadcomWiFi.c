@@ -1,5 +1,22 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND ISC
 // Copyright (c) 2026 nyg
+//
+// This file follows OpenBSD's bwfm driver closely and keeps its notice:
+//
+// Copyright (c) 2010-2016 Broadcom Corporation
+// Copyright (c) 2016,2017 Patrick Wildt <patrick@blueri.se>
+//
+// Permission to use, copy, modify, and/or distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 #include <mach/mach_types.h>
 #include <pexpert/pexpert.h>
@@ -28,6 +45,8 @@ struct bcm_wifi {
     struct timeout scan_retry;
     thread_t owner;
     int depth;
+    int active;
+    int dying;
     uint32_t io_type;
     uint32_t scan_version;
     unsigned int rx_traced;
@@ -287,14 +306,33 @@ bcm_escan_request(struct bcm_wifi *sc, int abort)
     return error;
 }
 
+static int
+bcm_hold(struct bcm_wifi *sc)
+{
+    if (sc->dying)
+        return 0;
+    sc->active++;
+    return 1;
+}
+
+static void
+bcm_release(struct bcm_wifi *sc)
+{
+    if (--sc->active == 0 && sc->dying)
+        wakeup(&sc->active);
+}
+
 static void
 bcm_scan_retry(void *arg)
 {
     struct bcm_wifi *sc = arg;
     struct ifnet *ifp = &sc->ic.ic_if;
 
+    if (!bcm_hold(sc))
+        return;
     if ((ifp->if_flags & IFF_RUNNING) && sc->ic.ic_state == IEEE80211_S_SCAN)
         ieee80211_end_scan(ifp);
+    bcm_release(sc);
 }
 
 static uint32_t
@@ -586,6 +624,8 @@ bcm_event_task(void *arg)
     struct bcm_wifi *sc = arg;
     mbuf_t m;
 
+    if (!bcm_hold(sc))
+        return;
     bcm_enter(sc);
     bcm_bus_mark(sc->bus, BCM_SITE_EVENTS, BCM_BUSY);
     while ((m = ml_dequeue(&sc->events)) != NULL) {
@@ -606,6 +646,7 @@ bcm_event_task(void *arg)
     }
     bcm_bus_mark(sc->bus, BCM_SITE_EVENTS, BCM_IDLE);
     bcm_leave(sc);
+    bcm_release(sc);
 }
 
 static void
@@ -629,7 +670,7 @@ bcm_trace(struct bcm_wifi *sc, unsigned int *count, const char *direction, mbuf_
 static void
 bcm_queue(struct bcm_wifi *sc, mbuf_t m)
 {
-    if (ml_len(&sc->events) >= BCM_EVENT_BACKLOG) {
+    if (sc->dying || ml_len(&sc->events) >= BCM_EVENT_BACKLOG) {
         m_freem(m);
         return;
     }
@@ -640,6 +681,10 @@ bcm_queue(struct bcm_wifi *sc, mbuf_t m)
 void
 bcm_wifi_event(struct bcm_wifi *sc, mbuf_t m)
 {
+    if (bcm_ethertype(m) != BCM_ETHERTYPE_EVENT) {
+        m_freem(m);
+        return;
+    }
     bcm_queue(sc, m);
 }
 
@@ -651,11 +696,7 @@ bcm_wifi_frame(struct bcm_wifi *sc, mbuf_t m)
     struct mbuf_list ml = MBUF_LIST_INITIALIZER();
     uint16_t type = bcm_ethertype(m);
 
-    if (type == BCM_ETHERTYPE_EVENT) {
-        bcm_queue(sc, m);
-        return;
-    }
-    if (!(ifp->if_flags & IFF_RUNNING) || type == 0) {
+    if (!(ifp->if_flags & IFF_RUNNING) || type == 0 || type == BCM_ETHERTYPE_EVENT) {
         m_freem(m);
         return;
     }
@@ -951,7 +992,7 @@ bcm_wifi_ic(struct bcm_wifi *sc)
 }
 
 void
-bcm_wifi_detach(struct bcm_wifi *sc)
+bcm_wifi_stop(struct bcm_wifi *sc)
 {
     struct ifnet *ifp = &sc->ic.ic_if;
 
@@ -960,11 +1001,38 @@ bcm_wifi_detach(struct bcm_wifi *sc)
     if (ifp->if_flags & IFF_RUNNING)
         bcm_stop(sc);
     bcm_leave(sc);
+    pd80211_unlock();
+}
+
+static void
+bcm_barrier(void *arg)
+{
+    int *passed = arg;
+
+    *passed = 1;
+    wakeup(passed);
+}
+
+void
+bcm_wifi_detach(struct bcm_wifi *sc)
+{
+    struct ifnet *ifp = &sc->ic.ic_if;
+    struct task barrier;
+    int passed = 0;
+
+    pd80211_lock();
+    sc->dying = 1;
+    while (sc->active > 0)
+        tsleep_nsec(&sc->active, 0, "bcmdetach", INFSLP);
     task_del(systq, &sc->event_task);
     timeout_del(&sc->scan_retry);
+    ml_purge(&sc->events);
     ieee80211_ifdetach(ifp);
     if_detach(ifp);
-    ml_purge(&sc->events);
+    task_set(&barrier, bcm_barrier, &passed);
+    task_add(systq, &barrier);
+    while (!passed)
+        tsleep_nsec(&passed, 0, "bcmdetach", INFSLP);
     pd80211_unlock();
     free(sc, M_DEVBUF, sizeof(*sc));
 }

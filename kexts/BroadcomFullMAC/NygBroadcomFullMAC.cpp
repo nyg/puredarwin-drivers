@@ -1,5 +1,22 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: MIT AND ISC
 // Copyright (c) 2026 nyg
+//
+// This file follows OpenBSD's bwfm driver closely and keeps its notice:
+//
+// Copyright (c) 2010-2016 Broadcom Corporation
+// Copyright (c) 2016,2017 Patrick Wildt <patrick@blueri.se>
+//
+// Permission to use, copy, modify, and/or distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 #include "NygBroadcomFullMAC.h"
 
@@ -53,6 +70,7 @@ bool NygBroadcomFullMAC::start(IOService *provider)
         return false;
     if (!fPCI->open(this)) {
         IOLog("NygBroadcomFullMAC: cannot open the PCI device\n");
+        super::stop(provider);
         return false;
     }
     fPCI->setMemoryEnable(true);
@@ -63,6 +81,7 @@ bool NygBroadcomFullMAC::start(IOService *provider)
     if (fRegisterMap == NULL || fTCMMap == NULL || fRegisterMap->getLength() < 0x3000) {
         IOLog("NygBroadcomFullMAC: cannot map the BARs\n");
         tearDown();
+        super::stop(provider);
         return false;
     }
     fRegisters = (volatile UInt8 *)fRegisterMap->getVirtualAddress();
@@ -75,10 +94,12 @@ bool NygBroadcomFullMAC::start(IOService *provider)
     if (!waitForRoot()) {
         IOLog("NygBroadcomFullMAC: no root file system for the firmware\n");
         tearDown();
+        super::stop(provider);
         return false;
     }
     if (!bringUp()) {
         tearDown();
+        super::stop(provider);
         return false;
     }
 
@@ -86,13 +107,14 @@ bool NygBroadcomFullMAC::start(IOService *provider)
     if (fWifi == NULL) {
         IOLog("NygBroadcomFullMAC: the 802.11 side did not attach\n");
         tearDown();
+        super::stop(provider);
         return false;
     }
     if (!attach80211(bcm_wifi_ic(fWifi))) {
         IOLog("NygBroadcomFullMAC: no network interface\n");
-        bcm_wifi_detach(fWifi);
-        fWifi = NULL;
+        detachWifi();
         tearDown();
+        super::stop(provider);
         return false;
     }
     if (fDebug != 0 && !setUpWatchdog())
@@ -104,12 +126,22 @@ bool NygBroadcomFullMAC::start(IOService *provider)
 void NygBroadcomFullMAC::stop(IOService *provider)
 {
     detach80211();
-    if (fWifi != NULL) {
-        bcm_wifi_detach(fWifi);
-        fWifi = NULL;
-    }
+    detachWifi();
     tearDown();
     super::stop(provider);
+}
+
+void NygBroadcomFullMAC::detachWifi(void)
+{
+    struct bcm_wifi *wifi = fWifi;
+
+    if (wifi == NULL)
+        return;
+    bcm_wifi_stop(wifi);
+    pd80211_lock();
+    fWifi = NULL;
+    pd80211_unlock();
+    bcm_wifi_detach(wifi);
 }
 
 void NygBroadcomFullMAC::free()
@@ -537,7 +569,9 @@ void NygBroadcomFullMAC::pollTimerFired(OSObject *owner, IOTimerEventSource *sen
     NygBroadcomFullMAC *self = (NygBroadcomFullMAC *)owner;
 
     self->handleInterrupt();
-    if (!self->fPollReported && self->fRingsUp && self->fInterrupts == 0 && self->fTransaction > 2) {
+    if (self->fInterrupts != 0)
+        return;
+    if (!self->fPollReported && self->fRingsUp && self->fTransaction > 2) {
         self->fPollReported = true;
         IOLog("NygBroadcomFullMAC: no interrupt seen, the poll timer carries the rings\n");
     }

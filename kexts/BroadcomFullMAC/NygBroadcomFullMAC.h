@@ -105,6 +105,7 @@ private:
 
     bool bringUp(void);
     void tearDown(void);
+    void detachWifi(void);
     bool waitForRoot(void);
     bool loadFile(const char *path, UInt8 **bytes, size_t *size);
     static UInt8 *convertNvram(const UInt8 *text, size_t size, size_t *length, size_t *capacity);

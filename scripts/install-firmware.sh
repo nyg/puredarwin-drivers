@@ -25,7 +25,7 @@ mnt=$(mktemp -d)
 cleanup() {
     sudo umount "$mnt" 2>/dev/null || true
     rmdir "$mnt"
-    [ -n "$nvram_tmp" ] && rm -f "$nvram_tmp"
+    if [ -n "$nvram_tmp" ]; then rm -f "$nvram_tmp"; fi
 }
 trap cleanup EXIT
 
