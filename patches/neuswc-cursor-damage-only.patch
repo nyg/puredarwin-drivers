@@ -1,0 +1,43 @@
+SPDX-License-Identifier: MIT
+--- a/src/ThirdParty/neuswc/libswc/compositor.c
++++ b/src/ThirdParty/neuswc/libswc/compositor.c
+@@ -895,6 +895,17 @@ compositor_damage_all(void)
+ 	schedule_updates(-1);
+ }
+ 
++// a repaint with no new damage, for the cursor: the present redraws only where it was and where it is now
++void
++compositor_schedule_present(void)
++{
++	if (!compositor.initialized) {
++		return;
++	}
++
++	schedule_updates(-1);
++}
++
+ static void
+ overlay_damage_region(int32_t x, int32_t y, uint32_t width, uint32_t height,
+                       uint32_t border_width)
+--- a/src/ThirdParty/neuswc/libswc/compositor.h
++++ b/src/ThirdParty/neuswc/libswc/compositor.h
+@@ -62,6 +62,8 @@ void
+ compositor_finalize(void);
+ void
+ compositor_damage_all(void);
++void
++compositor_schedule_present(void);
+ 
+ // how app windows are drawn, matching macOS's window shape and shadow
+ #define WINDOW_CORNER_RADIUS 8
+--- a/src/ThirdParty/neuswc/libswc/pointer.c
++++ b/src/ThirdParty/neuswc/libswc/pointer.c
+@@ -274,7 +274,7 @@ move(struct view *view, int32_t x, int32_t y)
+ 	#ifdef PD_VIRTIO_CURSOR
+ 	if (!hw_cursor_was_active || !fb_hardware_cursor_active())
+ 	#endif
+-	compositor_damage_all();
++	compositor_schedule_present();
+ #endif
+ 
+ 	return true;
