@@ -11,7 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
-- A readable desktop on the Retina display, at half the firmware's resolution each way (see [Display](#display)). With no GPU driver it is drawn on the CPU, so moving windows is not smooth.
+- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 50 frames per second instead of 10.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -34,7 +34,9 @@ The patches change PureDarwin's own drivers:
 
 - `RavynXHCIPort-bar0-in-bridge-window.patch` and `RavynXHCIPort-leave-generic-devices-unconfigured.patch`: the Thunderbolt 3 USB controllers (xHCI) work, and USB devices other than hubs and disks are left for their own driver to configure.
 - `PDUSBNCM-ntb-layout-and-output-queue.patch` and `PDUSBNCM-match-ax88179a.patch`: the CDC-NCM Ethernet driver lays out its transfer blocks as the device asks, queues packets instead of failing `send()` when its buffers are busy, and matches the AX88179A.
-- `PDDRMDevice-polaris-has-no-psp.patch`: PureDarwin's AMD GPU glue no longer rejects Polaris GPUs, which have no PSP, before amdgpu runs. On the Radeon Pro 450 amdgpu now starts, then stops with "Fatal error during GPU init".
+- `PDDRMDevice-polaris-has-no-psp.patch`: PureDarwin's AMD GPU glue no longer rejects Polaris GPUs, which have no PSP, before amdgpu runs.
+- `fbsdkpi-acpi-tables-in-shared-library.patch`: drivers that share PureDarwin's FreeBSD/Linux compatibility layer can read ACPI tables, so amdgpu finds the Radeon Pro 450's VBIOS in the firmware's VFCT table instead of stopping with "Unable to locate a BIOS ROM". amdgpu then loads its firmware and starts the display code.
+- `PDDRMamdgpu-optimize-dce-calcs.patch`: PureDarwin builds without optimisation, and then amdgpu's bandwidth check for DCE 11 GPUs (`calculate_bandwidth` in `dce_calcs.c`) takes 17 KB of stack, so the Mac panicked with a kernel stack overflow when PureDarwin's framebuffer first asked amdgpu for the panel's modes. The patch compiles that file with `-O2`, which brought the frame under 400 bytes, and with `-mno-implicit-float`, so the optimiser does not move data through SSE registers, which kernel code must leave alone outside `kernel_fpu_begin`.
 
 ## Build
 
@@ -75,13 +77,18 @@ sysctl -w machdep.keyboard_backlight=30
 
 ## Display
 
-Apple's firmware gives PureDarwin a single video mode on the Radeon Pro 450, 3360×2100, which the GPU scales down to the 2880×1800 panel, and PureDarwin's AMD driver does not start on this GPU. So the desktop is drawn on the CPU into the firmware's framebuffer, and everything is tiny.
+With the patches here PureDarwin's AMD driver, amdgpu, runs the Radeon Pro 450. During the boot it takes over from the firmware's framebuffer, and PureDarwin's `PDDRMFramebuffer` offers the panel's modes, twelve of them from 2880×1800 down; the GPU scales a smaller mode to the panel, and the compositor flips its buffers at vblank. The compositor, `neuswc`, composites on the GPU unless PureDarwin's `/etc/neuswc.env` sets `ARGON_GFX=cpu`, with Mesa's radeonsi drawing straight into those buffers: a dragged window moves at 42 to 52 frames per second, against 10 with `ARGON_GFX=cpu`.
 
-`patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch` changes PureDarwin's firmware framebuffer driver in two ways. The compositor now gets the framebuffer mapped write-combined; it was mapped uncached, at about 13 MB/s. And the driver offers a second mode at half the size each way, 1680×1050: in it the compositor draws into two buffers in memory and flips them, and the driver doubles each changed row onto the screen. To use that mode, put this line in PureDarwin's `/etc/neuswc.env` and restart:
+To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050` to the `NEUSWC_ENV` line of `/etc/neuswc.env` and keep what is already there, `SWC_WAIT_HW_FB` above all: it makes the compositor wait that many seconds for amdgpu's framebuffer, which appears late in the boot, instead of taking the firmware's. Where the image has no `/etc/neuswc.env`, as the wayland image, create it with these two lines. Then restart.
 
 ```bash
-NEUSWC_ENV="SWC_DISPLAY_MODE=1680x1050"
+NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
+NEUSWC_LOG=/var/log/neuswc.log
 ```
+
+To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. The desktop then stays on the firmware's framebuffer, whose only mode is 3360×2100, which the GPU scales down to the panel, so everything is tiny.
+
+`patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch` changes PureDarwin's firmware framebuffer driver in two ways. The compositor now gets the framebuffer mapped write-combined; it was mapped uncached, at about 13 MB/s. And the driver offers a second mode at half the size each way, 1680×1050: in it the compositor draws into two buffers in memory and flips them, and the driver doubles each changed row onto the screen. The same `neuswc.env` line picks that mode when amdgpu is off.
 
 ## Licence
 
