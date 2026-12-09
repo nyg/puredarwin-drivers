@@ -11,7 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
-- Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP (see [Wi-Fi](#wi-fi)).
+- Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP, which can come up by itself at each boot on a saved network (see [Wi-Fi](#wi-fi)).
 - The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 58 frames per second instead of 10, and at 60 with this repository's `neuswc` build, which also has a screensaver.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
@@ -67,7 +67,7 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
 
-Two options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set.
+Three options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script.
 
 ```bash
 nix build .#neuswc -o result-neuswc
@@ -101,7 +101,19 @@ wifiutil join <network> <passphrase>
 ipconfig set en1 DHCP
 ```
 
-`wifiutil join` saves the network, and later `wifiutil join <network>` alone uses the saved passphrase. PureDarwin gives a network service only to the interfaces it finds when it first sets up its network configuration, so the Wi-Fi interface (`en1` here) gets no address by itself; `ipconfig set en1 DHCP` starts DHCP on it until the next boot. The boot-arg `nygbcm=0` keeps the driver from starting, and `nygbcmdebug=1` makes it log its firmware commands, events, link changes, up to 20 frames each way per second, a line of counters every second, and any of its paths stuck for 3 seconds; with `nygbcmdebug=2` it also panics when one is stuck for 20 seconds, so the reason shows on screen.
+`wifiutil join` saves the network, and later `wifiutil join <network>` alone uses the saved passphrase.
+
+PureDarwin's `configd` gives a network service only to the interfaces it finds when it first writes its network configuration, `/Library/Preferences/SystemConfiguration/preferences.plist`. An installation that already had one before the Wi-Fi driver came leaves the Wi-Fi interface (`en1` here) without a service, so it gets no address by itself, and `ipconfig set en1 DHCP` starts DHCP on it only until the next boot. `scripts/install.sh --wifi-service` adds the service that `configd` would have made: DHCP and automatic IPv6, last in the service order, so a wired interface stays the primary one when both are up. It takes the interface's name from `NetworkInterfaces.plist`, where PureDarwin records it at the first boot with the driver, so boot once with the driver before using the option. It leaves an interface that has a service already as it is, and saves the previous `preferences.plist` with the other backups; put that file back to undo it.
+
+With the service, Wi-Fi comes up at each boot with no command:
+
+- `configd` brings the interface up as soon as the driver has published it, however late in the boot, and that turns the radio on.
+- PureDarwin's own `org.puredarwin.wifi-autojoin` job, which runs `wifiutil autojoin` every 30 seconds, joins the strongest saved network in range, and keeps scanning every 30 seconds while none is.
+- `configd` runs DHCP each time the link comes up.
+
+`wifiutil off` turns the radio off until the next boot, and `wifiutil leave` stops the autojoin job from rejoining until the next join or boot.
+
+The boot-arg `nygbcm=0` keeps the driver from starting, and `nygbcmdebug=1` makes it log its firmware commands, events, link changes, up to 20 frames each way per second, a line of counters every second, and any of its paths stuck for 3 seconds; with `nygbcmdebug=2` it also panics when one is stuck for 20 seconds, so the reason shows on screen.
 
 ## Keyboard backlight
 
