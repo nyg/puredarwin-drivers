@@ -2,12 +2,13 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 [--neuswc <neuswc-dir>] [--neuswc-env] <kc-dir> <disk-image | esp-device root-device>" >&2
+    echo "usage: $0 [--neuswc <neuswc-dir>] [--neuswc-env] [--wifi-service] <kc-dir> <disk-image | esp-device root-device>" >&2
     exit 2
 }
 
 neuswc=
 write_env=
+wifi_service=
 while [ $# -gt 0 ]; do
     case $1 in
         --neuswc)
@@ -19,12 +20,17 @@ while [ $# -gt 0 ]; do
             write_env=1
             shift
             ;;
+        --wifi-service)
+            wifi_service=1
+            shift
+            ;;
         *)
             break
             ;;
     esac
 done
 [ -z "$neuswc" ] || [ -f "$neuswc/bin/neuswc" ] || { echo "$neuswc has no bin/neuswc" >&2; exit 1; }
+[ -z "$wifi_service" ] || command -v python3 >/dev/null || { echo "--wifi-service needs python3" >&2; exit 1; }
 
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 kc=$1
@@ -91,4 +97,8 @@ elif [ -n "$write_env" ]; then
     echo "wrote /etc/neuswc.env, which did not exist: delete it to undo"
 else
     echo "no /etc/neuswc.env: --neuswc-env writes one, see Display in README.md" >&2
+fi
+
+if [ -n "$wifi_service" ]; then
+    sudo python3 "$(dirname "$0")/wifi-service.py" "$mnt/root/Library/Preferences/SystemConfiguration" "$backup"
 fi
