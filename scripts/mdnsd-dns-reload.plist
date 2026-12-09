@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.nyg.mdnsd-dns-reload</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>f=/var/run/resolv.conf; s=/var/run/mdnsd-dns-reload.stamp; [ -f $f ] &amp;&amp; [ $f -nt $s ] || exit 0; touch $s; pkill -HUP -x mdnsd</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>10</integer>
+</dict>
+</plist>

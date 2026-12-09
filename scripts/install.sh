@@ -2,13 +2,14 @@
 set -euo pipefail
 
 usage() {
-    echo "usage: $0 [--neuswc <neuswc-dir>] [--neuswc-env] [--wifi-service] <kc-dir> <disk-image | esp-device root-device>" >&2
+    echo "usage: $0 [--neuswc <neuswc-dir>] [--neuswc-env] [--wifi-service] [--dns] <kc-dir> <disk-image | esp-device root-device>" >&2
     exit 2
 }
 
 neuswc=
 write_env=
 wifi_service=
+dns=
 while [ $# -gt 0 ]; do
     case $1 in
         --neuswc)
@@ -22,6 +23,10 @@ while [ $# -gt 0 ]; do
             ;;
         --wifi-service)
             wifi_service=1
+            shift
+            ;;
+        --dns)
+            dns=1
             shift
             ;;
         *)
@@ -102,4 +107,23 @@ fi
 
 if [ -n "$wifi_service" ]; then
     sudo "$python" "$(dirname "$0")/wifi-service.py" "$mnt/root/Library/Preferences/SystemConfiguration" "$backup"
+fi
+
+if [ -n "$dns" ]; then
+    resolv=$mnt/root/etc/resolv.conf
+    if [ -L "$resolv" ] && [ "$(readlink "$resolv")" = /var/run/resolv.conf ]; then
+        echo "/etc/resolv.conf already links to /var/run/resolv.conf"
+    else
+        [ ! -e "$resolv" ] && [ ! -L "$resolv" ] || cp -P "$resolv" "$backup/resolv.conf"
+        sudo ln -sfn /var/run/resolv.conf "$resolv"
+        echo "linked /etc/resolv.conf to /var/run/resolv.conf"
+    fi
+    job=$mnt/root/System/Library/LaunchDaemons/io.github.nyg.mdnsd-dns-reload.plist
+    if [ -e "$job" ]; then
+        cp "$job" "$backup/"
+    else
+        touch "$backup/io.github.nyg.mdnsd-dns-reload.plist.created"
+    fi
+    sudo install -m 644 -o 0 -g 0 "$(dirname "$0")/mdnsd-dns-reload.plist" "$job"
+    cmp "$(dirname "$0")/mdnsd-dns-reload.plist" "$job"
 fi
