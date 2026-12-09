@@ -76,6 +76,7 @@
           patches = (old.patches or [ ]) ++ [
             ./patches/neuswc-cursor-damage-only.patch
             ./patches/neuswc-flip-pair-on-mode-switch.patch
+            ./patches/neuswc-screensaver.patch
           ];
           patchFlags = [ "-p4" ];
         });
