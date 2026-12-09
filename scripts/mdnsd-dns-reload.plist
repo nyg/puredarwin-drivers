@@ -8,7 +8,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>f=/var/run/resolv.conf; s=/var/run/mdnsd-dns-reload.stamp; [ -f $f ] &amp;&amp; [ $f -nt $s ] || exit 0; touch $s; pkill -HUP -x mdnsd</string>
+		<string>f=/var/run/resolv.conf; c=/var/run/mdnsd-dns-reload.conf; [ -f $f ] || exit 0; cmp -s $f $c &amp;&amp; [ $c -nt /var/run/mDNSResponder.pid ] &amp;&amp; exit 0; cp $f $c; pkill -HUP -x mdnsd</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
