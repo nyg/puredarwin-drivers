@@ -51,7 +51,8 @@ def main():
         return
 
     prefs = load(path)
-    set_id = prefs.get("CurrentSet", "").removeprefix("/Sets/")
+    current = prefs.get("CurrentSet", "")
+    set_id = current[len("/Sets/"):] if current.startswith("/Sets/") else current
     if set_id not in prefs.get("Sets", {}):
         print("preferences.plist has no current set, left as it is", file=sys.stderr)
         return

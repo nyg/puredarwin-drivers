@@ -30,7 +30,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -z "$neuswc" ] || [ -f "$neuswc/bin/neuswc" ] || { echo "$neuswc has no bin/neuswc" >&2; exit 1; }
-[ -z "$wifi_service" ] || command -v python3 >/dev/null || { echo "--wifi-service needs python3" >&2; exit 1; }
+python=
+[ -z "$wifi_service" ] || python=$(command -v python3) || { echo "--wifi-service needs python3" >&2; exit 1; }
 
 [ $# -eq 2 ] || [ $# -eq 3 ] || usage
 kc=$1
@@ -100,5 +101,5 @@ else
 fi
 
 if [ -n "$wifi_service" ]; then
-    sudo python3 "$(dirname "$0")/wifi-service.py" "$mnt/root/Library/Preferences/SystemConfiguration" "$backup"
+    sudo "$python" "$(dirname "$0")/wifi-service.py" "$mnt/root/Library/Preferences/SystemConfiguration" "$backup"
 fi
