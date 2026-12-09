@@ -697,6 +697,8 @@ bcm_wifi_frame(struct bcm_wifi *sc, mbuf_t m)
     uint16_t type = bcm_ethertype(m);
 
     if (!(ifp->if_flags & IFF_RUNNING) || type == 0 || type == BCM_ETHERTYPE_EVENT) {
+        if (type == BCM_ETHERTYPE_EVENT)
+            bcm_trace(sc, &sc->rx_traced, "dropped event frame to", m);
         m_freem(m);
         return;
     }
