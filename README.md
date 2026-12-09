@@ -12,7 +12,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
 - Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP, which can come up by itself at each boot on a saved network (see [Wi-Fi](#wi-fi)).
-- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 58 frames per second instead of 10, and at 60 with this repository's `neuswc` build.
+- The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor can draw on the GPU, so a dragged window moves at about 58 frames per second instead of 10, and at 60 with this repository's `neuswc` build, which also has a screensaver.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
 
@@ -45,6 +45,7 @@ The patches change PureDarwin's own drivers and its compositor:
 - `IO80211Controller-drops-are-not-errors.patch`: when a Wi-Fi driver's send queue is full, the frame is dropped silently instead of failing `send()` with "Operation not permitted", which closed TCP connections under load.
 - `neuswc-cursor-damage-only.patch`: PureDarwin's compositor, `neuswc`, redrew the whole screen whenever the pointer moved. It now redraws only where the cursor was and where it is, which its present step already handles; a dragged window then redraws only its old and new place, and the drag keeps up with the display's 60 Hz. This patch is not in the kernel collection: the flake's `neuswc` output builds the compositor with it (see [Display](#display)).
 - `neuwld-free-orphaned-render-targets.patch` and `neuswc-flip-pair-on-mode-switch.patch`: after the display mode changed twice while the desktop ran, `neuswc` gave up compositing on the GPU and stayed on the CPU until it restarted. Its GL renderer, neuwld, which is linked into `neuswc`, has four slots for the buffers it draws into and never freed one; each mode takes two, so the buffers of a third mode found no slot and the next frame failed. The renderer now frees a slot, with its texture and buffer, once the compositor has dropped that buffer. And the compositor now imports the new mode's pair of scanout buffers as soon as the mode changes, where it used to wait for the first frame to fail. Like the cursor patch, these two are only in the flake's `neuswc` output.
+- `neuswc-screensaver.patch`: a screensaver in `neuswc`. After five minutes without input it turns every screen black, with the time in large grey digits drifting slowly across it, and after thirty minutes it stops drawing at all. The first key, click, motion or scroll ends it and reaches no application. It is also only in the flake's `neuswc` output (see [Display](#display)).
 
 ## Build
 
@@ -136,6 +137,8 @@ To draw at 1680×1050, half the panel each way, add `SWC_DISPLAY_MODE=1680x1050`
 NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
 NEUSWC_LOG=/var/log/neuswc.log
 ```
+
+The flake's `neuswc` starts a screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The backlight stays on, as PureDarwin's display driver cannot turn it off. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does.
 
 To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. The desktop then stays on the firmware's framebuffer, whose only mode is 3360×2100, which the GPU scales down to the panel, so everything is tiny.
 

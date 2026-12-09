@@ -1,0 +1,509 @@
+SPDX-License-Identifier: MIT
+--- a/src/ThirdParty/neuswc/libswc/compositor.c
++++ b/src/ThirdParty/neuswc/libswc/compositor.c
+@@ -49,6 +49,7 @@
+ #include "pointer.h"
+ #include "region.h"
+ #include "screen.h"
++#include "screensaver.h"
+ #include "seat.h"
+ #include "shm.h"
+ #include "subsurface.h"
+@@ -198,9 +199,10 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
+ 
+ 	compositor.pending_flips &= ~target->mask;
+ 
++	// clients under the screensaver wait for their frame until it ends, as hidden windows do
+ 	wl_list_for_each(view, &compositor.views, link)
+ 	{
+-		if (view->visible && view->base.screens & target->mask) {
++		if (view->visible && view->base.screens & target->mask && !screensaver_active()) {
+ 			view_frame(&view->base, time);
+ 		}
+ 	}
+@@ -623,6 +625,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
+ 
+ 	wld_set_target_surface(swc.backend->renderer, target->surface);
+ 
++	if (screensaver_repaint(swc.backend->renderer, target_geom, damage)) {
++		wld_flush(swc.backend->renderer);
++		return;
++	}
++
+ 	if (pixman_region32_not_empty(base_damage)) {
+ 		pixman_region32_translate(base_damage, -target->view->geometry.x,
+ 		                          -target->view->geometry.y);
+@@ -2154,6 +2161,7 @@ perform_update(void *data)
+ 
+ 	compositor.updating = true;
+ 	calculate_damage();
++	screensaver_damage(&compositor.damage);
+ 
+ 	wl_list_for_each(screen, &swc.screens, link) update_screen(screen);
+ 
+@@ -2385,6 +2393,9 @@ compositor_initialize(void)
+ 	}
+ 
+ 	watch_window_style();
++	if (!screensaver_initialize()) {
++		return false;
++	}
+ 	compositor.initialized = true;
+ 
+ 	return true;
+@@ -2395,6 +2406,7 @@ compositor_finalize(void)
+ {
+ 	compositor.initialized = false;
+ 
++	screensaver_finalize();
+ 	if (compositor.zoom_buffer) {
+ 		wld_buffer_unreference(compositor.zoom_buffer);
+ 		compositor.zoom_buffer = NULL;
+--- a/src/ThirdParty/neuswc/libswc/fb.c
++++ b/src/ThirdParty/neuswc/libswc/fb.c
+@@ -5,6 +5,7 @@
+ #include "output.h"
+ #include "pointer.h"
+ #include "screen.h"
++#include "screensaver.h"
+ #include "seat.h"
+ #include "util.h"
+ 
+@@ -772,7 +773,7 @@ gpu_present(struct wld_buffer *buffer, struct wld_buffer *cursor, int32_t cursor
+ static bool
+ fb_present_extra(int i, struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
+ {
+-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
++	struct pointer *pointer = swc.seat && !screensaver_active() ? swc.seat->pointer : NULL;
+ 	struct wld_buffer *cursor = NULL;
+ 	int32_t cursor_x = 0, cursor_y = 0;
+ 	uint32_t width, height;
+@@ -825,7 +826,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
+ {
+ 	struct timespec present_start;
+ 	clock_gettime(CLOCK_MONOTONIC, &present_start);
+-	struct pointer *pointer = swc.seat ? swc.seat->pointer : NULL;
++	struct pointer *pointer = swc.seat && !screensaver_active() ? swc.seat->pointer : NULL;
+ 	struct wld_buffer *cursor = NULL;
+ 	int32_t cursor_x = 0, cursor_y = 0;
+ 	uint32_t width, height, x, y;
+--- a/src/ThirdParty/neuswc/libswc/keyboard.c
++++ b/src/ThirdParty/neuswc/libswc/keyboard.c
+@@ -28,6 +28,7 @@
+ #include "keyboard.h"
+ #include "compositor.h"
+ #include "internal.h"
++#include "screensaver.h"
+ #include "surface.h"
+ #include "swc.h"
+ #include "util.h"
+@@ -448,6 +449,12 @@ keyboard_handle_key(struct keyboard *keyboard,
+ 	struct keyboard_handler *handler;
+ 	uint32_t serial;
+ 
++	/* A press that ends the screensaver goes nowhere, its release finds no
++	 * press and is dropped below. */
++	if (screensaver_input() && state == WL_KEYBOARD_KEY_STATE_PRESSED) {
++		return;
++	}
++
+ 	serial = wl_display_next_serial(swc.display);
+ 
+ 	/* First handle key release events associated with a particular handler. */
+--- a/src/ThirdParty/neuswc/libswc/meson.build
++++ b/src/ThirdParty/neuswc/libswc/meson.build
+@@ -26,6 +26,7 @@ libswc_src = files(
+   'primary_plane.c',
+   'region.c',
+   'screen.c',
++  'screensaver.c',
+   'select.c',
+   'snap.c',
+   'shell.c',
+--- a/src/ThirdParty/neuswc/libswc/pointer.c
++++ b/src/ThirdParty/neuswc/libswc/pointer.c
+@@ -35,6 +35,7 @@
+ #include "plane.h"
+ #endif
+ #include "screen.h"
++#include "screensaver.h"
+ #include "seat.h"
+ #include "shm.h"
+ #include "surface.h"
+@@ -725,6 +726,10 @@ pointer_handle_button(struct pointer *pointer, uint32_t time, uint32_t value,
+ 	struct button *button;
+ 	uint32_t serial;
+ 
++	if (screensaver_input() && state == WL_POINTER_BUTTON_STATE_PRESSED) {
++		return;
++	}
++
+ 	serial = wl_display_next_serial(swc.display);
+ 
+ 	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
+@@ -773,6 +778,10 @@ pointer_handle_axis(struct pointer *pointer, uint32_t time,
+ {
+ 	struct pointer_handler *handler;
+ 
++	if (screensaver_input()) {
++		return;
++	}
++
+ 	wl_list_for_each(handler, &pointer->handlers, link)
+ 	{
+ 		if (handler->axis &&
+@@ -810,6 +819,8 @@ pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
+ {
+ 	wl_fixed_t x = pointer->x + dx, y = pointer->y + dy;
+ 
++	if (screensaver_input())
++		return;
+ 	if (pointer_constraints_motion(pointer, time, dx, dy, &x, &y))
+ 		move_to(pointer, time, x, y);
+ }
+@@ -824,6 +835,8 @@ pointer_handle_absolute_motion(struct pointer *pointer, uint32_t time,
+ 	pointer->device_x = x;
+ 	pointer->device_y = y;
+ 	pointer->device_valid = true;
++	if (screensaver_input())
++		return;
+ 	if (pointer_constraints_motion(pointer, time, dx, dy, &x, &y))
+ 		move_to(pointer, time, x, y);
+ }
+--- /dev/null
++++ b/src/ThirdParty/neuswc/libswc/screensaver.c
+@@ -0,0 +1,307 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 nyg
++
++#include "screensaver.h"
++#include "compositor.h"
++#include "internal.h"
++#include "keyboard.h"
++#include "pointer.h"
++#include "screen.h"
++#include "seat.h"
++
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <wayland-server.h>
++#include <wld/wld.h>
++
++#define DEFAULT_DELAY_S 300
++#define DEFAULT_BLANK_S 1800
++#define FRAME_MS 100
++#define CLOCK_COLOR 0xff8c8c8cu
++#define CLOCK_MARGIN 8
++
++static struct {
++	uint64_t delay_ms, blank_ms;
++	struct wl_event_source *timer;
++	uint64_t last_input;
++	bool running, blanked;
++	pixman_region32_t damage;
++
++	struct wld_font_context *font_context;
++	struct wld_font *font;
++	uint32_t font_for_height;
++	char text[16];
++	int32_t x, y, dx, dy;
++	uint32_t width, height;
++} saver;
++
++static uint64_t
++now_ms(void)
++{
++	struct timespec ts;
++
++	clock_gettime(CLOCK_MONOTONIC, &ts);
++	return (uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000;
++}
++
++// SWC_SCREENSAVER and SWC_SCREENSAVER_BLANK are seconds without input, 0 for never
++static uint64_t
++seconds_from_env(const char *name, unsigned long fallback)
++{
++	const char *value = getenv(name);
++	unsigned long seconds = fallback;
++	char *end;
++
++	if (value && *value) {
++		seconds = strtoul(value, &end, 10);
++		if (*end) {
++			fprintf(stderr, "neuswc: %s=%s is not a number of seconds, taking %lu\n", name, value, fallback);
++			seconds = fallback;
++		}
++	}
++	if (seconds > INT32_MAX / 1000)
++		seconds = INT32_MAX / 1000;
++	return (uint64_t)seconds * 1000;
++}
++
++static struct screen *
++first_screen(void)
++{
++	struct screen *screen;
++
++	if (wl_list_empty(&swc.screens))
++		return NULL;
++	return wl_container_of(swc.screens.next, screen, link);
++}
++
++static void
++damage_clock(void)
++{
++	if (saver.width && saver.height)
++		pixman_region32_union_rect(&saver.damage, &saver.damage, saver.x, saver.y, saver.width, saver.height);
++}
++
++// the digits stay under 256 pixels, the largest glyph the GL renderer draws
++static void
++open_font(uint32_t screen_height)
++{
++	char name[64];
++	uint32_t size = screen_height / 6;
++
++	if (saver.font && saver.font_for_height == screen_height)
++		return;
++	if (!saver.font_context && !(saver.font_context = wld_font_create_context()))
++		return;
++	if (saver.font)
++		wld_font_close(saver.font);
++	size = size < 24 ? 24 : size > 200 ? 200 : size;
++	snprintf(name, sizeof(name), "sans-serif:pixelsize=%u", size);
++	saver.font = wld_font_open_name(saver.font_context, name);
++	saver.font_for_height = screen_height;
++	if (!saver.font)
++		fprintf(stderr, "neuswc: no font %s, the screensaver stays black\n", name);
++}
++
++static void
++layout_clock(void)
++{
++	struct wld_extents extents;
++	time_t now = time(NULL);
++	struct tm tm;
++
++	if (!saver.font) {
++		saver.width = saver.height = 0;
++		return;
++	}
++	localtime_r(&now, &tm);
++	strftime(saver.text, sizeof(saver.text), "%H:%M", &tm);
++	wld_font_text_extents(saver.font, saver.text, &extents);
++	saver.width = extents.advance + 2 * CLOCK_MARGIN;
++	saver.height = saver.font->height + 2 * CLOCK_MARGIN;
++}
++
++static void
++keep_inside(const struct swc_rectangle *screen)
++{
++	int32_t right = screen->x + (int32_t)screen->width - (int32_t)saver.width;
++	int32_t bottom = screen->y + (int32_t)screen->height - (int32_t)saver.height;
++
++	if (saver.x >= right) {
++		saver.x = right;
++		saver.dx = -1;
++	}
++	if (saver.x <= screen->x) {
++		saver.x = screen->x;
++		saver.dx = 1;
++	}
++	if (saver.y >= bottom) {
++		saver.y = bottom;
++		saver.dy = -1;
++	}
++	if (saver.y <= screen->y) {
++		saver.y = screen->y;
++		saver.dy = 1;
++	}
++}
++
++static void
++start(void)
++{
++	struct screen *screen;
++	const struct swc_rectangle *geom;
++
++	saver.running = true;
++	saver.blanked = false;
++	wl_list_for_each(screen, &swc.screens, link) {
++		geom = &screen->base.geometry;
++		pixman_region32_union_rect(&saver.damage, &saver.damage, geom->x, geom->y, geom->width, geom->height);
++	}
++	screen = first_screen();
++	if (screen) {
++		geom = &screen->base.geometry;
++		open_font(geom->height);
++		layout_clock();
++		saver.x = geom->x + ((int32_t)geom->width - (int32_t)saver.width) / 2;
++		saver.y = geom->y + ((int32_t)geom->height - (int32_t)saver.height) / 2;
++		saver.dx = saver.dy = 1;
++	}
++	fprintf(stderr, "neuswc: screensaver on after %llu s without input\n",
++	        (unsigned long long)(saver.delay_ms / 1000));
++}
++
++static void
++step(void)
++{
++	struct screen *screen = first_screen();
++
++	damage_clock();
++	if (screen) {
++		layout_clock();
++		saver.x += saver.dx;
++		saver.y += saver.dy;
++		keep_inside(&screen->base.geometry);
++	}
++	damage_clock();
++}
++
++static int
++handle_timer(void *data)
++{
++	uint64_t idle = now_ms() - saver.last_input;
++
++	(void)data;
++	if (!saver.running) {
++		if (idle < saver.delay_ms) {
++			wl_event_source_timer_update(saver.timer, (int)(saver.delay_ms - idle));
++			return 0;
++		}
++		// a held key or button is not idle, a drag may only be resting
++		if (swc.seat && (swc.seat->keyboard->keys.size || swc.seat->pointer->buttons.size)) {
++			wl_event_source_timer_update(saver.timer, (int)saver.delay_ms);
++			return 0;
++		}
++		start();
++	}
++	if (saver.blank_ms && idle >= saver.blank_ms) {
++		damage_clock();
++		saver.blanked = true;
++		fprintf(stderr, "neuswc: screensaver blank after %llu s without input\n",
++		        (unsigned long long)(saver.blank_ms / 1000));
++	} else {
++		step();
++		wl_event_source_timer_update(saver.timer, FRAME_MS);
++	}
++	// perform_update swaps this whole-screen damage for the screensaver's own
++	compositor_damage_all();
++	return 0;
++}
++
++bool
++screensaver_initialize(void)
++{
++	saver.delay_ms = seconds_from_env("SWC_SCREENSAVER", DEFAULT_DELAY_S);
++	saver.blank_ms = seconds_from_env("SWC_SCREENSAVER_BLANK", DEFAULT_BLANK_S);
++	pixman_region32_init(&saver.damage);
++	if (!saver.delay_ms) {
++		fprintf(stderr, "neuswc: screensaver off\n");
++		return true;
++	}
++	saver.timer = wl_event_loop_add_timer(swc.event_loop, &handle_timer, NULL);
++	if (!saver.timer)
++		return false;
++	saver.last_input = now_ms();
++	wl_event_source_timer_update(saver.timer, (int)saver.delay_ms);
++	return true;
++}
++
++void
++screensaver_finalize(void)
++{
++	if (saver.timer)
++		wl_event_source_remove(saver.timer);
++	saver.timer = NULL;
++	saver.running = false;
++	if (saver.font)
++		wld_font_close(saver.font);
++	saver.font = NULL;
++	if (saver.font_context)
++		wld_font_destroy_context(saver.font_context);
++	saver.font_context = NULL;
++	pixman_region32_fini(&saver.damage);
++}
++
++bool
++screensaver_input(void)
++{
++	if (!saver.timer)
++		return false;
++	saver.last_input = now_ms();
++	if (!saver.running)
++		return false;
++	saver.running = saver.blanked = false;
++	pixman_region32_clear(&saver.damage);
++	wl_event_source_timer_update(saver.timer, (int)saver.delay_ms);
++	compositor_damage_all();
++	fprintf(stderr, "neuswc: screensaver off after input\n");
++	return true;
++}
++
++bool
++screensaver_active(void)
++{
++	return saver.running;
++}
++
++void
++screensaver_damage(pixman_region32_t *damage)
++{
++	if (!saver.running)
++		return;
++	pixman_region32_copy(damage, &saver.damage);
++	pixman_region32_clear(&saver.damage);
++}
++
++bool
++screensaver_repaint(struct wld_renderer *renderer, const struct swc_rectangle *target,
++                    pixman_region32_t *damage)
++{
++	pixman_region32_t local;
++	pixman_box32_t clock = { saver.x, saver.y, saver.x + (int32_t)saver.width, saver.y + (int32_t)saver.height };
++
++	if (!saver.running)
++		return false;
++	pixman_region32_init(&local);
++	pixman_region32_copy(&local, damage);
++	pixman_region32_translate(&local, -target->x, -target->y);
++	wld_fill_region(renderer, 0xff000000u, &local);
++	pixman_region32_fini(&local);
++	if (!saver.blanked && saver.font && saver.width &&
++	    pixman_region32_contains_rectangle(damage, &clock) != PIXMAN_REGION_OUT)
++		wld_draw_text(renderer, saver.font, CLOCK_COLOR, saver.x + CLOCK_MARGIN - target->x,
++		              saver.y + CLOCK_MARGIN + (int32_t)saver.font->ascent - target->y, saver.text,
++		              (uint32_t)strlen(saver.text), NULL);
++	return true;
++}
+--- /dev/null
++++ b/src/ThirdParty/neuswc/libswc/screensaver.h
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 nyg
++
++#ifndef SWC_SCREENSAVER_H
++#define SWC_SCREENSAVER_H
++
++#include <pixman.h>
++#include <stdbool.h>
++
++struct swc_rectangle;
++struct wld_renderer;
++
++bool screensaver_initialize(void);
++void screensaver_finalize(void);
++// every key, button, motion and scroll; true when it ended the screensaver and must go no further
++bool screensaver_input(void);
++bool screensaver_active(void);
++// while the screensaver runs, its own damage replaces the clients'
++void screensaver_damage(pixman_region32_t *damage);
++// fills the damage black and draws the clock, false when the screensaver is not running
++bool screensaver_repaint(struct wld_renderer *renderer, const struct swc_rectangle *target,
++                         pixman_region32_t *damage);
++
++#endif
