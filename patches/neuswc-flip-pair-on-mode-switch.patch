@@ -1,0 +1,33 @@
+SPDX-License-Identifier: MIT
+--- a/src/ThirdParty/neuswc/libswc/fb.c
++++ b/src/ThirdParty/neuswc/libswc/fb.c
+@@ -460,6 +460,10 @@ fb_create_screens(struct wl_list *screens)
+ 	return true;
+ }
+ 
++#ifdef __PUREDARWIN__
++static void gpu_try_flip_pair(void);
++#endif
++
+ // the backend switches first, then the composition buffer follows its new size
+ bool
+ fb_set_mode(uint32_t mode_id)
+@@ -468,6 +472,18 @@ fb_set_mode(uint32_t mode_id)
+ 
+ 	if (!framebuffer_set_mode(&swc_fb, mode_id))
+ 		return false;
++#ifdef __PUREDARWIN__
++	// GL still renders into the old mode's flip pair, so the new pair is imported before the next frame
++	if (gpu.flip) {
++		pixman_region32_fini(&gpu.pending[0]);
++		pixman_region32_fini(&gpu.pending[1]);
++		gpu.flip = false;
++		gpu_try_flip_pair();
++		// the next frame tries the import again, and settles on reading back if that fails too, as at startup
++		if (!gpu.flip)
++			gpu.direct_tried = false;
++	}
++#endif
+ 	pixels = calloc(swc_fb.height, (size_t)swc_fb.width * sizeof(*pixels));
+ 	if (!pixels)
+ 		return false;

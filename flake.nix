@@ -40,6 +40,8 @@
           { name = "BroadcomFullMAC.kext"; dir = "BroadcomFullMAC"; headers = [ "IO80211Family" "IOPCIFamily" ]; arches = x86; }'
       '';
 
+      pdStock = puredarwin.legacyPackages.${system}.pd.x86_64;
+
       pd = (import "${source}/flake.nix").outputs {
         self = puredarwin // { outPath = source; };
         inherit (puredarwin.inputs) nixpkgs iig-tools kc-tools xnu-loader corecrypto-src pd-sb-key;
@@ -65,8 +67,16 @@
           fi
           cp ${pkgs.linux-firmware.src}/LICENSES/LICENCE.broadcom_bcm43xx* $fw/
         '';
-        neuswc = puredarwin.legacyPackages.${system}.pd.x86_64.neuswc.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./patches/neuswc-cursor-damage-only.patch ];
+        neuswc = (pdStock.neuswc.override {
+          neuwld = pdStock.neuwld.overrideAttrs (old: {
+            patches = (old.patches or [ ]) ++ [ ./patches/neuwld-free-orphaned-render-targets.patch ];
+            patchFlags = [ "-p4" ];
+          });
+        }).overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [
+            ./patches/neuswc-cursor-damage-only.patch
+            ./patches/neuswc-flip-pair-on-mode-switch.patch
+          ];
           patchFlags = [ "-p4" ];
         });
         default = self.packages.${system}.kc;
