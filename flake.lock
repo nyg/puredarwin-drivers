@@ -139,17 +139,17 @@
         "xnu-loader": "xnu-loader"
       },
       "locked": {
-        "lastModified": 1796241394,
-        "narHash": "sha256-ccdQZ6hpdYh6UrseWeKm2owozC36jmtuyFw+2IL8Qh0=",
-        "ref": "refs/heads/main",
-        "rev": "4edd63a20f65ca941233ee7cd4da01fe5e4f0953",
+        "lastModified": 1796943281,
+        "narHash": "sha256-G7jIixLnxLCzB2H5izJkQAOEBtk7LyXQvuug4uARrjU=",
+        "ref": "HEAD",
+        "rev": "0e59641d2b3c676192195c5d7a1b332f41ff1288",
         "shallow": true,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/PureDarwin/PureDarwin"
       },
       "original": {
-        "rev": "4edd63a20f65ca941233ee7cd4da01fe5e4f0953",
+        "rev": "0e59641d2b3c676192195c5d7a1b332f41ff1288",
         "shallow": true,
         "submodules": true,
         "type": "git",
