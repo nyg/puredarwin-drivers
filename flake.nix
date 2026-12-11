@@ -1,7 +1,7 @@
 {
   description = "Out-of-tree kexts for PureDarwin";
 
-  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=4edd63a20f65ca941233ee7cd4da01fe5e4f0953";
+  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=0e59641d2b3c676192195c5d7a1b332f41ff1288";
 
   outputs = { self, puredarwin }:
     let
@@ -15,16 +15,12 @@
         cp -r ${puredarwin} $out
         chmod -R u+w $out
 
-        patch -p1 -d $out < ${./patches/fbsdkpi-acpi-tables-in-shared-library.patch}
         patch -p1 -d $out < ${./patches/RavynXHCIPort-bar0-in-bridge-window.patch}
         patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
         patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
-        patch -p1 -d $out < ${./patches/PDDRMDevice-polaris-has-no-psp.patch}
-        patch -p1 -d $out < ${./patches/PDDRMamdgpu-optimize-dce-calcs.patch}
         patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
         patch -p1 -d $out < ${./patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch}
-        patch -p1 -d $out < ${./patches/IO80211Controller-drops-are-not-errors.patch}
 
         cp ${./kexts}/ACPISPI/ACPISPI.cpp ${./kexts}/SPIFamily/include/NygSPI.h $out/src/Kernel/Extensions/PDACPIPlatform/
         for kext in ${toString ownKexts}; do
