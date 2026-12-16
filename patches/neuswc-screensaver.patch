@@ -21,7 +21,7 @@ SPDX-License-Identifier: MIT
  			view_frame(&view->base, time);
  		}
  	}
-@@ -623,6 +625,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
+@@ -641,6 +643,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
  
  	wld_set_target_surface(swc.backend->renderer, target->surface);
  
@@ -33,7 +33,7 @@ SPDX-License-Identifier: MIT
  	if (pixman_region32_not_empty(base_damage)) {
  		pixman_region32_translate(base_damage, -target->view->geometry.x,
  		                          -target->view->geometry.y);
-@@ -2154,6 +2161,7 @@ perform_update(void *data)
+@@ -2173,6 +2180,7 @@ perform_update(void *data)
  
  	compositor.updating = true;
  	calculate_damage();
@@ -41,7 +41,7 @@ SPDX-License-Identifier: MIT
  
  	wl_list_for_each(screen, &swc.screens, link) update_screen(screen);
  
-@@ -2385,6 +2393,9 @@ compositor_initialize(void)
+@@ -2416,6 +2424,9 @@ compositor_initialize(void)
  	}
  
  	watch_window_style();
@@ -51,7 +51,7 @@ SPDX-License-Identifier: MIT
  	compositor.initialized = true;
  
  	return true;
-@@ -2395,6 +2406,7 @@ compositor_finalize(void)
+@@ -2426,6 +2437,7 @@ compositor_finalize(void)
  {
  	compositor.initialized = false;
  
@@ -61,7 +61,7 @@ SPDX-License-Identifier: MIT
  		compositor.zoom_buffer = NULL;
 --- a/src/ThirdParty/neuswc/libswc/fb.c
 +++ b/src/ThirdParty/neuswc/libswc/fb.c
-@@ -5,6 +5,7 @@
+@@ -6,6 +6,7 @@
  #include "output.h"
  #include "pointer.h"
  #include "screen.h"
@@ -69,7 +69,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "util.h"
  
-@@ -772,7 +773,7 @@ gpu_present(struct wld_buffer *buffer, struct wld_buffer *cursor, int32_t cursor
+@@ -1173,7 +1174,7 @@ extra_present_flip(int i, struct wld_buffer *buffer, struct wld_buffer *cursor,
  static bool
  fb_present_extra(int i, struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
@@ -78,7 +78,7 @@ SPDX-License-Identifier: MIT
  	struct wld_buffer *cursor = NULL;
  	int32_t cursor_x = 0, cursor_y = 0;
  	uint32_t width, height;
-@@ -825,7 +826,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
+@@ -1243,7 +1244,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
  	struct timespec present_start;
  	clock_gettime(CLOCK_MONOTONIC, &present_start);
@@ -112,7 +112,7 @@ SPDX-License-Identifier: MIT
  	/* First handle key release events associated with a particular handler. */
 --- a/src/ThirdParty/neuswc/libswc/meson.build
 +++ b/src/ThirdParty/neuswc/libswc/meson.build
-@@ -26,6 +26,7 @@ libswc_src = files(
+@@ -27,6 +27,7 @@ libswc_src = files(
    'primary_plane.c',
    'region.c',
    'screen.c',
@@ -130,7 +130,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "shm.h"
  #include "surface.h"
-@@ -725,6 +726,10 @@ pointer_handle_button(struct pointer *pointer, uint32_t time, uint32_t value,
+@@ -728,6 +729,10 @@ pointer_handle_button(struct pointer *pointer, uint32_t time, uint32_t value,
  	struct button *button;
  	uint32_t serial;
  
@@ -141,7 +141,7 @@ SPDX-License-Identifier: MIT
  	serial = wl_display_next_serial(swc.display);
  
  	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
-@@ -773,6 +778,10 @@ pointer_handle_axis(struct pointer *pointer, uint32_t time,
+@@ -776,6 +781,10 @@ pointer_handle_axis(struct pointer *pointer, uint32_t time,
  {
  	struct pointer_handler *handler;
  
@@ -152,22 +152,22 @@ SPDX-License-Identifier: MIT
  	wl_list_for_each(handler, &pointer->handlers, link)
  	{
  		if (handler->axis &&
-@@ -810,6 +819,8 @@ pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
+@@ -970,6 +979,8 @@ pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
  {
- 	wl_fixed_t x = pointer->x + dx, y = pointer->y + dy;
+ 	wl_fixed_t ax, ay, x, y;
  
 +	if (screensaver_input())
 +		return;
- 	if (pointer_constraints_motion(pointer, time, dx, dy, &x, &y))
- 		move_to(pointer, time, x, y);
- }
-@@ -824,6 +835,8 @@ pointer_handle_absolute_motion(struct pointer *pointer, uint32_t time,
+ 	accel_apply(pointer, time, dx, dy, &ax, &ay);
+ 	x = pointer->x + ax;
+ 	y = pointer->y + ay;
+@@ -988,6 +999,8 @@ pointer_handle_absolute_motion(struct pointer *pointer, uint32_t time,
  	pointer->device_x = x;
  	pointer->device_y = y;
  	pointer->device_valid = true;
 +	if (screensaver_input())
 +		return;
- 	if (pointer_constraints_motion(pointer, time, dx, dy, &x, &y))
+ 	if (pointer_constraints_motion(pointer, time, dx, dy, dx, dy, &x, &y))
  		move_to(pointer, time, x, y);
  }
 --- /dev/null

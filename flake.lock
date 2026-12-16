@@ -139,17 +139,17 @@
         "xnu-loader": "xnu-loader"
       },
       "locked": {
-        "lastModified": 1796943281,
-        "narHash": "sha256-G7jIixLnxLCzB2H5izJkQAOEBtk7LyXQvuug4uARrjU=",
+        "lastModified": 1797412639,
+        "narHash": "sha256-HRMmnPKfqZl6zCWGT7G15RoPqGilWn/RjaXlXtS+wpk=",
         "ref": "HEAD",
-        "rev": "0e59641d2b3c676192195c5d7a1b332f41ff1288",
+        "rev": "c4928364a437094958b7945894a706189e2ecf6c",
         "shallow": true,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/PureDarwin/PureDarwin"
       },
       "original": {
-        "rev": "0e59641d2b3c676192195c5d7a1b332f41ff1288",
+        "rev": "c4928364a437094958b7945894a706189e2ecf6c",
         "shallow": true,
         "submodules": true,
         "type": "git",
@@ -166,11 +166,11 @@
         "nixpkgs": "nixpkgs_4"
       },
       "locked": {
-        "lastModified": 1792426596,
-        "narHash": "sha256-wIoUvHjCV2TXM/4uVChr+av77hMlsRHJB5AFLostA4U=",
+        "lastModified": 1797296346,
+        "narHash": "sha256-gZjrOWRE4RgDOEujZMwa5qqoMvRgXuKBucwAKUpAYjY=",
         "owner": "PureDarwin",
         "repo": "xnu-loader",
-        "rev": "2e0ccce2bd88eec1194e78eaeb46a91601478555",
+        "rev": "fff5c3fe430115a0d001b8834be95d16211e4255",
         "type": "github"
       },
       "original": {

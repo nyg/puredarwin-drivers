@@ -2,7 +2,7 @@
 
 ## Show the work to PureDarwin
 
-Show the keyboard, trackpad and Ethernet work on PureDarwin's Discord first, and ask whether they want it upstream. If they do, move the kexts into `src/Kernel/Extensions/` with entries in `nix/lib/kexts.nix`, instead of the flake copying them in and patching at build time, and send it in pieces small enough to review.
+~~Show the keyboard, trackpad and Ethernet work on PureDarwin's Discord first, and ask whether they want it upstream. If they do, move the kexts into `src/Kernel/Extensions/` with entries in `nix/lib/kexts.nix`, instead of the flake copying them in and patching at build time, and send it in pieces small enough to review.~~ Done: the keyboard, trackpad and Ethernet work is in PureDarwin 2026.12.
 
 ## Trackpad polish
 

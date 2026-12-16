@@ -1,18 +1,18 @@
 SPDX-License-Identifier: BSD-3-Clause
 --- a/include/boot.h
 +++ b/include/boot.h
-@@ -228,6 +228,8 @@ EFI_STATUS boot_set_command_line(BootArgsState *state,  boot_args *args, const C
+@@ -222,6 +222,8 @@ EFI_STATUS boot_set_command_line(BootArgsState *state,  boot_args *args, const C
  BOOLEAN boot_cmdline_csr_config(const CHAR8 *cmdline, UINT32 *out);
  
  EFI_STATUS boot_build_args(AppContext *ctx, const CHAR8 *cmdline, MachoLoadResult *load_result, BootArgsState *state);
 +const CHAR8 *boot_gop_modes(void);
 +VOID boot_select_gop_mode(AppContext *ctx, const CHAR8 *cmdline);
  
- /* Result of probing the firmware's GOP, in the widest form either boot_args
-  * flavour needs. found == FALSE means "no display", which is not an error. */
+ // the GOP probe result, wide enough for either boot_args flavour, found == FALSE is no display
+ typedef struct boot_video_info {
 --- a/src/boot.c
 +++ b/src/boot.c
-@@ -311,6 +311,125 @@ BOOLEAN boot_cmdline_has_flag(const CHAR8 *cmdline, const CHAR8 *flag) {
+@@ -305,6 +305,125 @@ BOOLEAN boot_cmdline_has_flag(const CHAR8 *cmdline, const CHAR8 *flag) {
    return FALSE;
  }
  
@@ -140,23 +140,23 @@ SPDX-License-Identifier: BSD-3-Clause
      const CHAR8 *cmdline,
 --- a/src/devtree.c
 +++ b/src/devtree.c
-@@ -1238,6 +1238,8 @@ EFI_STATUS dt_build(
+@@ -1187,6 +1187,8 @@ EFI_STATUS dt_build(
  
    dt_prop_str(ctx, chosen, "name", "chosen");
    dt_prop_str(ctx, chosen, "boot-args", boot_args);
 +  if (boot_gop_modes()[0])
 +    dt_prop_str(ctx, chosen, "gop-modes", boot_gop_modes());
  
-   /* kmutil panics "failed to get manifest properties" without /chosen/manifest-properties,
-    * then "non-sensical crypto hash method" without crypto-hash-method. */
+   // kmutil panics "failed to get manifest properties" without /chosen/manifest-properties
+   // and "non-sensical crypto hash method" without crypto-hash-method
 --- a/src/main.c
 +++ b/src/main.c
-@@ -785,6 +785,8 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
+@@ -1057,6 +1057,8 @@ static EFI_STATUS prepare_handoff(BootRun *b) {
    if (EFI_ERROR(status))
      return status;
  
-+  boot_select_gop_mode(&ctx, cmdline);
++  boot_select_gop_mode(&b->ctx, b->cmdline);
 +
-   BootArgsState boot_state = {0};
- 
-   ReleaseBootInfoGuard(&ctx, &bootinfo_guard_base, &bootinfo_guard_pages);
+   // boot_build_args allocates the boot-info block itself, so the guard comes off first
+   ReleaseBootInfoGuard(&b->ctx, &b->bootinfo_guard_base, &b->bootinfo_guard_pages);
+   if (b->bootinfo_guard_pages != 0) {
