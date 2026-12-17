@@ -1,28 +1,19 @@
 {
   description = "Out-of-tree kexts for PureDarwin";
 
-  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=0e59641d2b3c676192195c5d7a1b332f41ff1288";
+  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=c4928364a437094958b7945894a706189e2ecf6c";
 
   outputs = { self, puredarwin }:
     let
       system = "x86_64-linux";
       pkgs = puredarwin.inputs.nixpkgs.legacyPackages.${system};
 
-      spiKexts = [ "SPIFamily" "IntelLPSSSPI" "AppleSPITopcase" ];
-      ownKexts = spiKexts ++ [ "BroadcomFullMAC" ];
+      ownKexts = [ "BroadcomFullMAC" ];
 
       source = pkgs.runCommand "puredarwin-with-drivers-source" { } ''
         cp -r ${puredarwin} $out
         chmod -R u+w $out
 
-        patch -p1 -d $out < ${./patches/RavynXHCIPort-bar0-in-bridge-window.patch}
-        patch -p1 -d $out < ${./patches/RavynXHCIPort-leave-generic-devices-unconfigured.patch}
-        patch -p1 -d $out < ${./patches/PDUSBNCM-ntb-layout-and-output-queue.patch}
-        patch -p1 -d $out < ${./patches/PDUSBNCM-match-ax88179a.patch}
-        patch -p1 -d $out < ${./patches/PDACPIPlatform-publish-spi-devices.patch}
-        patch -p1 -d $out < ${./patches/IOGOPFramebuffer-write-combine-and-half-size-mode.patch}
-
-        cp ${./kexts}/ACPISPI/ACPISPI.cpp ${./kexts}/SPIFamily/include/NygSPI.h $out/src/Kernel/Extensions/PDACPIPlatform/
         for kext in ${toString ownKexts}; do
           cp -r ${./kexts}/$kext $out/src/Kernel/Extensions/
           echo "add_subdirectory($kext)" >> $out/src/Kernel/Extensions/CMakeLists.txt
@@ -30,9 +21,6 @@
         substituteInPlace $out/nix/lib/kexts.nix --replace-fail \
           '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }' \
           '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }
-          { name = "SPIFamily.kext"; dir = "SPIFamily"; headerTargets = true; arches = x86; }
-          { name = "IntelLPSSSPI.kext"; dir = "IntelLPSSSPI"; headers = [ "IOPCIFamily" "SPIFamily" ]; arches = x86; }
-          { name = "AppleSPITopcase.kext"; dir = "AppleSPITopcase"; headers = [ "SPIFamily" "IOHIDFamily" ]; arches = x86; }
           { name = "BroadcomFullMAC.kext"; dir = "BroadcomFullMAC"; headers = [ "IO80211Family" "IOPCIFamily" ]; arches = x86; }'
       '';
 

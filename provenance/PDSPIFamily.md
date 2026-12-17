@@ -1,6 +1,6 @@
-# How SPIFamily was written
+# How PDSPIFamily was written
 
-SPIFamily is a small IOKit library kext: an abstract controller class with `configure` and `transfer`, a lock and per chip select settings. It was written for this repository and is MIT licensed.
+PDSPIFamily is a small IOKit library kext: an abstract controller class with `configure` and `transfer`, a lock and per chip select settings. It was written in this repository as `kexts/SPIFamily`, with the class `NygSPIController`, is MIT licensed, and is in PureDarwin since 2026.12 as PDSPIFamily ([PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683)).
 
 Sources read:
 

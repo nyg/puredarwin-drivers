@@ -1,6 +1,6 @@
-# How ACPISPI was written
+# How PDACPISPI was written
 
-`ACPISPI.cpp` (copied into PureDarwin's PDACPIPlatform at build time) and `../SPIFamily/include/NygSPI.h` were written for this repository and are MIT licensed. The hook that calls it, `patches/PDACPIPlatform-publish-spi-devices.patch`, changes two PureDarwin files and stays under their license.
+`PDACPISPI.cpp` in PureDarwin's PDACPIPlatform and PDSPIFamily's `PDSPI.h` were written in this repository, as `kexts/ACPISPI/ACPISPI.cpp` and `kexts/SPIFamily/include/NygSPI.h`, and are MIT licensed. PureDarwin took them in 2026.12 ([PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683)), with the hook in PDACPIPlatform's `CMakeLists.txt` and `PDACPIPower.cpp` that calls it; the hook changes PureDarwin files and stays under their license.
 
 Sources read:
 

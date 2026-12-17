@@ -1,7 +1,7 @@
 SPDX-License-Identifier: MIT
 --- a/src/ThirdParty/neuswc/libswc/fb.c
 +++ b/src/ThirdParty/neuswc/libswc/fb.c
-@@ -460,6 +460,10 @@ fb_create_screens(struct wl_list *screens)
+@@ -692,6 +692,10 @@ fb_create_screens(struct wl_list *screens)
  	return true;
  }
  
@@ -12,7 +12,7 @@ SPDX-License-Identifier: MIT
  // the backend switches first, then the composition buffer follows its new size
  bool
  fb_set_mode(uint32_t mode_id)
-@@ -468,6 +472,18 @@ fb_set_mode(uint32_t mode_id)
+@@ -700,6 +704,18 @@ fb_set_mode(uint32_t mode_id)
  
  	if (!framebuffer_set_mode(&swc_fb, mode_id))
  		return false;

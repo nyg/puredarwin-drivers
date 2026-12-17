@@ -1,7 +1,7 @@
 SPDX-License-Identifier: MIT
 --- a/src/ThirdParty/neuswc/libswc/compositor.c
 +++ b/src/ThirdParty/neuswc/libswc/compositor.c
-@@ -895,6 +895,17 @@ compositor_damage_all(void)
+@@ -913,6 +913,17 @@ compositor_damage_all(void)
  	schedule_updates(-1);
  }
  
@@ -32,8 +32,8 @@ SPDX-License-Identifier: MIT
  #define WINDOW_CORNER_RADIUS 8
 --- a/src/ThirdParty/neuswc/libswc/pointer.c
 +++ b/src/ThirdParty/neuswc/libswc/pointer.c
-@@ -274,7 +274,7 @@ move(struct view *view, int32_t x, int32_t y)
- 	#ifdef PD_VIRTIO_CURSOR
+@@ -277,7 +277,7 @@ move(struct view *view, int32_t x, int32_t y)
+ 	#if defined(PD_VIRTIO_CURSOR) || defined(ENABLE_DARWIN_FB)
  	if (!hw_cursor_was_active || !fb_hardware_cursor_active())
  	#endif
 -	compositor_damage_all();
