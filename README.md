@@ -55,7 +55,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `c4928364` and adds the Wi-Fi kext to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)), `loader` PureDarwin's EFI loader, `xnu-loader`, with `patches/xnu-loader-gop-mode.patch` (see [Install](#install)), and `neuswc` PureDarwin's compositor with the `neuswc-*` and `neuwld-*` patches (see [Display](#display)).
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `c4928364` and adds the Wi-Fi kext to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)) and `neuswc` PureDarwin's compositor with the `neuswc-*` and `neuwld-*` patches (see [Display](#display)).
 
 ## Install
 
@@ -72,13 +72,6 @@ Four options go before the other arguments. `--neuswc` with a build of the flake
 ```bash
 nix build .#neuswc -o result-neuswc
 scripts/install.sh --neuswc result-neuswc --neuswc-env result /dev/nvme0n1p3 /dev/nvme0n1p4
-```
-
-`scripts/install-loader.sh` puts a `loader` build on the EFI system partition the same way, saving the loader and `boot-args.txt` it replaces first. A third argument `WxH` adds `gop-mode=WxH` to `boot-args.txt`, and the loader then switches the firmware's video mode to it before starting the kernel; `-` removes it. Either way the loader lists the firmware's modes in the device tree: `ioreg -p IODeviceTree -n chosen` shows them as `gop-modes`. On the MacBook Pro the firmware offers only one mode, so this does not help there.
-
-```bash
-nix build .#loader
-scripts/install-loader.sh result /dev/nvme0n1p3 1440x900
 ```
 
 `scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.

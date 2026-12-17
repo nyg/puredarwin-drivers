@@ -37,9 +37,6 @@
           extraKexts = (old.extraKexts or [ ]) ++ map (kext: "${kext}.kext") ownKexts;
         });
         kc-stock = puredarwin.legacyPackages.${system}.kc.gpu;
-        loader = puredarwin.inputs.xnu-loader.packages.${system}.default.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./patches/xnu-loader-gop-mode.patch ];
-        });
         kexts = pd.legacyPackages.${system}.kernel.kexts;
         firmware = pkgs.runCommand "bcm43602-firmware" { } ''
           fw=$out/Library/Firmware/brcm
