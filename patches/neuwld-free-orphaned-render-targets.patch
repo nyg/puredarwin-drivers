@@ -1,7 +1,7 @@
 SPDX-License-Identifier: MIT
 --- a/src/ThirdParty/neuwld/gl.c
 +++ b/src/ThirdParty/neuwld/gl.c
-@@ -504,14 +504,35 @@ static uint32_t capabilities(struct wld_renderer *base, struct buffer *buffer)
+@@ -763,14 +763,35 @@ static uint32_t capabilities(struct wld_renderer *base, struct buffer *buffer)
  	return WLD_CAPABILITY_READ;
  }
  
@@ -38,7 +38,7 @@ SPDX-License-Identifier: MIT
  		if (t->buffer) continue;
  		t->buffer=&buffer->base;
  		wld_buffer_reference(t->buffer);
-@@ -524,12 +545,17 @@ static bool set_target(struct wld_renderer *base, struct buffer *buffer)
+@@ -783,12 +804,17 @@ static bool set_target(struct wld_renderer *base, struct buffer *buffer)
  		glGenFramebuffers(1,&t->fbo);
  		glBindFramebuffer(GL_FRAMEBUFFER,t->fbo);
  		glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t->texture,0);

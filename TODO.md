@@ -1,14 +1,9 @@
 # TODO
 
-## Show the work to PureDarwin
-
-~~Show the keyboard, trackpad and Ethernet work on PureDarwin's Discord first, and ask whether they want it upstream. If they do, move the kexts into `src/Kernel/Extensions/` with entries in `nix/lib/kexts.nix`, instead of the flake copying them in and patching at build time, and send it in pieces small enough to review.~~ Done: the keyboard, trackpad and Ethernet work is in PureDarwin 2026.12.
-
 ## Trackpad polish
 
 After HiDPI and GPU support, so the result can be judged on a usable desktop:
 
-- pointer acceleration
 - horizontal two-finger scroll
 - momentum scrolling
 - sleep and resume: bring the topcase back up and switch the trackpad to multitouch again after wake

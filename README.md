@@ -2,7 +2,7 @@
 
 Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change, and the Wi-Fi driver's files that follow OpenBSD's `bwfm` also keep its ISC notice.
 
-The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's `PROVENANCE.md` lists what was read, and the work was tested step by step on the MacBook.
+The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's provenance note lists what was read, and the work was tested step by step on the MacBook.
 
 ## What works
 
@@ -22,16 +22,16 @@ Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwi
 
 The keyboard and trackpad are Apple's SPI "topcase", behind the SPI controller of Intel's LPSS. Four drivers handle them:
 
-- ~~`kexts/ACPISPI`: finds SPI devices in ACPI (their SPI connection and interrupt resources) and publishes them for drivers to match. It is compiled into PureDarwin's `PDACPIPlatform`, hooked in by `patches/PDACPIPlatform-publish-spi-devices.patch`.~~ In PureDarwin 2026.12 as `PDACPISPI.cpp` in `PDACPIPlatform`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683).
-- ~~`kexts/SPIFamily`: a small library kext with the SPI controller class the other two use.~~ In PureDarwin 2026.12 as `PDSPIFamily`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683).
-- ~~`kexts/IntelLPSSSPI`: the SPI controller driver for Sunrise Point (100-series PCH), PCI IDs `8086:a129`, `8086:a12a`, `8086:9d29` and `8086:9d2a`.~~ In PureDarwin 2026.12 as `PDIntelLPSSSPI`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683).
-- ~~`kexts/AppleSPITopcase`: talks to the topcase (ACPI `APP000D`), publishes the keyboard and trackpad as HID devices, switches the trackpad to multitouch and turns its frames into pointer, scroll and button reports.~~ In PureDarwin 2026.12 as `PDAppleSPITopcase`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683).
+- ~~`kexts/ACPISPI`: finds SPI devices in ACPI (their SPI connection and interrupt resources) and publishes them for drivers to match. It is compiled into PureDarwin's `PDACPIPlatform`, hooked in by `patches/PDACPIPlatform-publish-spi-devices.patch`.~~ In PureDarwin 2026.12 as `PDACPISPI.cpp` in `PDACPIPlatform`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683). Provenance: [`provenance/PDACPISPI.md`](provenance/PDACPISPI.md).
+- ~~`kexts/SPIFamily`: a small library kext with the SPI controller class the other two use.~~ In PureDarwin 2026.12 as `PDSPIFamily`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683). Provenance: [`provenance/PDSPIFamily.md`](provenance/PDSPIFamily.md).
+- ~~`kexts/IntelLPSSSPI`: the SPI controller driver for Sunrise Point (100-series PCH), PCI IDs `8086:a129`, `8086:a12a`, `8086:9d29` and `8086:9d2a`.~~ In PureDarwin 2026.12 as `PDIntelLPSSSPI`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683). Provenance: [`provenance/PDIntelLPSSSPI.md`](provenance/PDIntelLPSSSPI.md).
+- ~~`kexts/AppleSPITopcase`: talks to the topcase (ACPI `APP000D`), publishes the keyboard and trackpad as HID devices, switches the trackpad to multitouch and turns its frames into pointer, scroll and button reports.~~ In PureDarwin 2026.12 as `PDAppleSPITopcase`: [PureDarwin@5001acf5](https://github.com/PureDarwin/PureDarwin/commit/5001acf501832e07bf9fbe436354c5eb54357683). Provenance: [`provenance/PDAppleSPITopcase.md`](provenance/PDAppleSPITopcase.md).
 
 The Wi-Fi card is a Broadcom BCM43602 (PCI `14e4:43ba`) that runs its own firmware ("FullMAC"):
 
 - `kexts/BroadcomFullMAC`: loads the firmware and its NVRAM file, talks to the card over PCIe with Broadcom's "msgbuf" rings, and plugs into PureDarwin's `IO80211Family`, so `wifiutil` scans and joins networks through net80211 and frames reach the network stack as Ethernet.
 
-Each driver folder has a `PROVENANCE.md` saying which sources were read and how the driver was written without GPL code.
+`kexts/BroadcomFullMAC/PROVENANCE.md` says which sources were read and how the driver was written without GPL code, and `provenance/` keeps the same notes for the four drivers now in PureDarwin.
 
 ### Patches
 
@@ -142,7 +142,7 @@ NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
 NEUSWC_LOG=/var/log/neuswc.log
 ```
 
-The flake's `neuswc` starts a screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The backlight stays on, as PureDarwin's display driver cannot turn it off. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does.
+The flake's `neuswc` starts a screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The backlight stays on, as PureDarwin's display driver cannot turn it off. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which in PureDarwin 2026.12 only the Snapdragon (msm) driver does, the cursor stays above it.
 
 To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. The desktop then stays on the firmware's framebuffer, whose only mode is 3360×2100, which the GPU scales down to the panel, so everything is tiny.
 
