@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "shm.h"
  #include "subsurface.h"
-@@ -198,9 +199,10 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
+@@ -200,9 +201,10 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
  
  	compositor.pending_flips &= ~target->mask;
  
@@ -21,7 +21,7 @@ SPDX-License-Identifier: MIT
  			view_frame(&view->base, time);
  		}
  	}
-@@ -641,6 +643,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
+@@ -663,6 +665,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
  
  	wld_set_target_surface(swc.backend->renderer, target->surface);
  
@@ -33,7 +33,7 @@ SPDX-License-Identifier: MIT
  	if (pixman_region32_not_empty(base_damage)) {
  		pixman_region32_translate(base_damage, -target->view->geometry.x,
  		                          -target->view->geometry.y);
-@@ -2173,6 +2180,7 @@ perform_update(void *data)
+@@ -2223,6 +2230,7 @@ perform_update(void *data)
  
  	compositor.updating = true;
  	calculate_damage();
@@ -41,7 +41,7 @@ SPDX-License-Identifier: MIT
  
  	wl_list_for_each(screen, &swc.screens, link) update_screen(screen);
  
-@@ -2416,6 +2424,9 @@ compositor_initialize(void)
+@@ -2472,6 +2480,9 @@ compositor_initialize(void)
  	}
  
  	watch_window_style();
@@ -51,7 +51,7 @@ SPDX-License-Identifier: MIT
  	compositor.initialized = true;
  
  	return true;
-@@ -2426,6 +2437,7 @@ compositor_finalize(void)
+@@ -2482,6 +2493,7 @@ compositor_finalize(void)
  {
  	compositor.initialized = false;
  
@@ -69,7 +69,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "util.h"
  
-@@ -1173,7 +1174,7 @@ extra_present_flip(int i, struct wld_buffer *buffer, struct wld_buffer *cursor,
+@@ -1231,7 +1232,7 @@ extra_present_flip(int i, struct wld_buffer *buffer, struct wld_buffer *cursor,
  static bool
  fb_present_extra(int i, struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
@@ -78,7 +78,7 @@ SPDX-License-Identifier: MIT
  	struct wld_buffer *cursor = NULL;
  	int32_t cursor_x = 0, cursor_y = 0;
  	uint32_t width, height;
-@@ -1243,7 +1244,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
+@@ -1301,7 +1302,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
  	struct timespec present_start;
  	clock_gettime(CLOCK_MONOTONIC, &present_start);

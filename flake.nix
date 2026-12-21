@@ -1,7 +1,7 @@
 {
   description = "Out-of-tree kexts for PureDarwin";
 
-  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=c4928364a437094958b7945894a706189e2ecf6c";
+  inputs.puredarwin.url = "git+https://github.com/PureDarwin/PureDarwin?shallow=1&submodules=1&rev=9db4ab6855204b968c615802a62cdc091ec495a9";
 
   outputs = { self, puredarwin }:
     let
@@ -15,9 +15,13 @@
         chmod -R u+w $out
 
         for kext in ${toString ownKexts}; do
-          cp -r ${./kexts}/$kext $out/src/Kernel/Extensions/
-          echo "add_subdirectory($kext)" >> $out/src/Kernel/Extensions/CMakeLists.txt
+          cp -r ${./kexts}/$kext $out/src/Kernel/Extensions/Wireless/
+          echo "add_subdirectory(Wireless/$kext)" >> $out/src/Kernel/Extensions/CMakeLists.txt
         done
+        substituteInPlace $out/nix/lib/kext-groups.nix --replace-fail \
+          '  IO80211Family = "Wireless";' \
+          '  IO80211Family = "Wireless";
+          BroadcomFullMAC = "Wireless";'
         substituteInPlace $out/nix/lib/kexts.nix --replace-fail \
           '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }' \
           '  { name = "PDAuxHello.kext"; dir = "PDAuxHello"; arches = x86; }
@@ -48,17 +52,8 @@
           fi
           cp ${pkgs.linux-firmware.src}/LICENSES/LICENCE.broadcom_bcm43xx* $fw/
         '';
-        neuswc = (pdStock.neuswc.override {
-          neuwld = pdStock.neuwld.overrideAttrs (old: {
-            patches = (old.patches or [ ]) ++ [ ./patches/neuwld-free-orphaned-render-targets.patch ];
-            patchFlags = [ "-p4" ];
-          });
-        }).overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [
-            ./patches/neuswc-cursor-damage-only.patch
-            ./patches/neuswc-flip-pair-on-mode-switch.patch
-            ./patches/neuswc-screensaver.patch
-          ];
+        neuswc = pdStock.neuswc.overrideAttrs (old: {
+          patches = (old.patches or [ ]) ++ [ ./patches/neuswc-screensaver.patch ];
           patchFlags = [ "-p4" ];
         });
         default = self.packages.${system}.kc;
