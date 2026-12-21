@@ -16,8 +16,8 @@ target_include_directories(BroadcomFullMAC.kext PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/../IO80211Family
     ${CMAKE_CURRENT_SOURCE_DIR}/../IO80211Family/compat
     ${CMAKE_CURRENT_BINARY_DIR}/../IO80211Family/shim-include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../IOPCIFamily/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../xnu/EXTERNAL_HEADERS)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Platform/IOPCIFamily/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../../xnu/EXTERNAL_HEADERS)
 target_link_libraries(BroadcomFullMAC.kext PRIVATE xnu_kernel_private_headers)
 target_compile_definitions(BroadcomFullMAC.kext PRIVATE __PRIVATE_SPI__)
 target_compile_options(BroadcomFullMAC.kext PRIVATE
