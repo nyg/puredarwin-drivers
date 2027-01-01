@@ -1,7 +1,7 @@
 SPDX-License-Identifier: MIT
 --- a/src/ThirdParty/neuswc/libswc/compositor.c
 +++ b/src/ThirdParty/neuswc/libswc/compositor.c
-@@ -49,6 +49,7 @@
+@@ -53,6 +53,7 @@
  #include "pointer.h"
  #include "region.h"
  #include "screen.h"
@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "shm.h"
  #include "subsurface.h"
-@@ -200,9 +201,10 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
+@@ -222,9 +223,10 @@ handle_screen_frame(struct view_handler *handler, uint32_t time)
  
  	compositor.pending_flips &= ~target->mask;
  
@@ -21,7 +21,7 @@ SPDX-License-Identifier: MIT
  			view_frame(&view->base, time);
  		}
  	}
-@@ -663,6 +665,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
+@@ -722,6 +724,11 @@ renderer_repaint(struct target *target, pixman_region32_t *damage,
  
  	wld_set_target_surface(swc.backend->renderer, target->surface);
  
@@ -33,7 +33,7 @@ SPDX-License-Identifier: MIT
  	if (pixman_region32_not_empty(base_damage)) {
  		pixman_region32_translate(base_damage, -target->view->geometry.x,
  		                          -target->view->geometry.y);
-@@ -2223,6 +2230,7 @@ perform_update(void *data)
+@@ -2267,6 +2274,7 @@ perform_update(void *data)
  
  	compositor.updating = true;
  	calculate_damage();
@@ -41,7 +41,7 @@ SPDX-License-Identifier: MIT
  
  	wl_list_for_each(screen, &swc.screens, link) update_screen(screen);
  
-@@ -2472,6 +2480,9 @@ compositor_initialize(void)
+@@ -2589,6 +2597,9 @@ compositor_initialize(void)
  	}
  
  	watch_window_style();
@@ -51,14 +51,14 @@ SPDX-License-Identifier: MIT
  	compositor.initialized = true;
  
  	return true;
-@@ -2482,6 +2493,7 @@ compositor_finalize(void)
+@@ -2599,6 +2610,7 @@ compositor_finalize(void)
  {
  	compositor.initialized = false;
  
 +	screensaver_finalize();
- 	if (compositor.zoom_buffer) {
- 		wld_buffer_unreference(compositor.zoom_buffer);
- 		compositor.zoom_buffer = NULL;
+ 	decor_finalize();
+ 	pixman_region32_fini(&compositor.damage);
+ 	pixman_region32_fini(&compositor.opaque);
 --- a/src/ThirdParty/neuswc/libswc/fb.c
 +++ b/src/ThirdParty/neuswc/libswc/fb.c
 @@ -6,6 +6,7 @@
@@ -69,7 +69,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "util.h"
  
-@@ -1231,7 +1232,7 @@ extra_present_flip(int i, struct wld_buffer *buffer, struct wld_buffer *cursor,
+@@ -1338,7 +1339,7 @@ extra_present_flip(int i, struct wld_buffer *buffer, struct wld_buffer *cursor,
  static bool
  fb_present_extra(int i, struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
@@ -78,7 +78,7 @@ SPDX-License-Identifier: MIT
  	struct wld_buffer *cursor = NULL;
  	int32_t cursor_x = 0, cursor_y = 0;
  	uint32_t width, height;
-@@ -1301,7 +1302,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
+@@ -1408,7 +1409,7 @@ fb_present(struct wld_buffer *buffer, int32_t origin_x, int32_t origin_y)
  {
  	struct timespec present_start;
  	clock_gettime(CLOCK_MONOTONIC, &present_start);
@@ -89,15 +89,15 @@ SPDX-License-Identifier: MIT
  	uint32_t width, height, x, y;
 --- a/src/ThirdParty/neuswc/libswc/keyboard.c
 +++ b/src/ThirdParty/neuswc/libswc/keyboard.c
-@@ -28,6 +28,7 @@
- #include "keyboard.h"
- #include "compositor.h"
+@@ -30,6 +30,7 @@
  #include "internal.h"
+ #include "pd_decoration.h"
+ #include "pointer.h"
 +#include "screensaver.h"
+ #include "seat.h"
  #include "surface.h"
  #include "swc.h"
- #include "util.h"
-@@ -448,6 +449,12 @@ keyboard_handle_key(struct keyboard *keyboard,
+@@ -484,6 +485,12 @@ keyboard_handle_key(struct keyboard *keyboard,
  	struct keyboard_handler *handler;
  	uint32_t serial;
  
@@ -112,7 +112,7 @@ SPDX-License-Identifier: MIT
  	/* First handle key release events associated with a particular handler. */
 --- a/src/ThirdParty/neuswc/libswc/meson.build
 +++ b/src/ThirdParty/neuswc/libswc/meson.build
-@@ -27,6 +27,7 @@ libswc_src = files(
+@@ -28,6 +28,7 @@ libswc_src = files(
    'primary_plane.c',
    'region.c',
    'screen.c',
@@ -130,7 +130,7 @@ SPDX-License-Identifier: MIT
  #include "seat.h"
  #include "shm.h"
  #include "surface.h"
-@@ -728,6 +729,10 @@ pointer_handle_button(struct pointer *pointer, uint32_t time, uint32_t value,
+@@ -986,6 +987,10 @@ pointer_handle_button(struct pointer *pointer, uint32_t time, uint32_t value,
  	struct button *button;
  	uint32_t serial;
  
@@ -141,7 +141,7 @@ SPDX-License-Identifier: MIT
  	serial = wl_display_next_serial(swc.display);
  
  	if (state == WL_POINTER_BUTTON_STATE_RELEASED) {
-@@ -776,6 +781,10 @@ pointer_handle_axis(struct pointer *pointer, uint32_t time,
+@@ -1035,6 +1040,10 @@ pointer_handle_axis(struct pointer *pointer, uint32_t time,
  {
  	struct pointer_handler *handler;
  
@@ -152,16 +152,16 @@ SPDX-License-Identifier: MIT
  	wl_list_for_each(handler, &pointer->handlers, link)
  	{
  		if (handler->axis &&
-@@ -970,6 +979,8 @@ pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
- {
+@@ -1241,6 +1250,8 @@ pointer_handle_relative_motion(struct pointer *pointer, uint32_t time,
  	wl_fixed_t ax, ay, x, y;
  
+ 	set_relative(pointer, true);
 +	if (screensaver_input())
 +		return;
- 	accel_apply(pointer, time, dx, dy, &ax, &ay);
- 	x = pointer->x + ax;
- 	y = pointer->y + ay;
-@@ -988,6 +999,8 @@ pointer_handle_absolute_motion(struct pointer *pointer, uint32_t time,
+ #ifdef PD_VIRTIO_CURSOR
+ 	// QEMU shows the host pointer as the guest cursor and has already accelerated it, the
+ 	// cursor has to move by exactly the deltas QEMU sent or the two positions part
+@@ -1272,6 +1283,8 @@ pointer_handle_absolute_motion(struct pointer *pointer, uint32_t time,
  	pointer->device_x = x;
  	pointer->device_y = y;
  	pointer->device_valid = true;
