@@ -65,7 +65,9 @@ nix build .#kc
 scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 ```
 
-The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead. It works on an installation whose system files are in the root partition itself, as in PureDarwin's image of `9db4ab68`. PureDarwin's images now keep them in a Nix store by default, where `scripts/install.sh` cannot replace the kernel collection or `neuswc`, and `scripts/install-firmware.sh` cannot add to the firmware folder.
+The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead. It works on an installation whose system files are in the root partition itself, as in PureDarwin's image of `9db4ab68`.
+
+PureDarwin's images now keep their system files in a Nix store by default. There the kernel, `aux.kc` and `/bin/neuswc` belong to one system, which PureDarwin's `pd-update` replaces as a whole, so `scripts/install.sh` stops with a message before it changes anything, whatever its options. Such an installation gets a newer kernel collection with `pd-update switch`, run in PureDarwin; it cannot take this repository's `neuswc` build yet. `/etc/neuswc.env` is an ordinary file there too: edit it in PureDarwin (see [Display](#display)), and `pd-update` keeps your version. `scripts/install-firmware.sh` works on both kinds of installation (see [Wi-Fi](#wi-fi)).
 
 Four options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script. `--dns` makes name lookups use the DNS servers that DHCP hands out (see [DNS](#dns)).
 
@@ -83,6 +85,13 @@ The card needs Broadcom's firmware and a board-specific NVRAM file in `/Library/
 ```bash
 nix build .#firmware -o result-firmware
 scripts/install-firmware.sh result-firmware /dev/nvme0n1p4
+```
+
+On an installation that keeps its system in a Nix store, `/Library/Firmware/brcm` is a link into the store. The script puts a folder in its place, with the firmware, the NVRAM file and a link to each other file the image has there. `pd-update` says that this folder "is not the system's" and leaves it as it is, so the NVRAM file survives updates, and the firmware stays at the version the script copied. To go back to the image's folder, run in PureDarwin:
+
+```bash
+sudo rm -r /Library/Firmware/brcm
+sudo ln -s /run/current-system/sw/Library/Firmware/brcm /Library/Firmware/brcm
 ```
 
 The NVRAM file used on the MacBook was published for the MacBookPro13,3 by a third party (the `04-wifi-5ghz` folder of `saqibmahmood/macbookpro13-3-arch-linux-fixes`, based on community attachment 285753 to kernel bug 193121), with the Mac's Wi-Fi MAC address put in. Then, in PureDarwin:

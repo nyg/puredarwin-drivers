@@ -61,8 +61,13 @@ cleanup() {
 trap cleanup EXIT
 
 mkdir "$mnt/esp" "$mnt/root"
+sudo mount -o ro "$root" "$mnt/root"
+if [ -L "$mnt/root/run/current-system" ]; then
+    echo "$root keeps PureDarwin's system in its Nix store, where only pd-update can replace the kernel collection and neuswc. Nothing was changed, see Install in README.md" >&2
+    exit 1
+fi
+sudo mount -o remount,rw "$mnt/root"
 sudo mount "$esp" "$mnt/esp"
-sudo mount "$root" "$mnt/root"
 
 kernel=$mnt/esp/EFI/BOOT/kernel
 aux=$mnt/root/Library/KernelCollections/AuxiliaryKernelExtensions.kc
