@@ -4,6 +4,8 @@ Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/P
 
 The code is AI-assisted (written with Claude), in a controlled way: the drivers were written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's provenance note, in [`provenance/`](provenance/), lists what was read.
 
+## Contents
+
 - [Already upstreamed](#already-upstreamed)
   - [Drivers](#drivers)
   - [Patches](#patches)
