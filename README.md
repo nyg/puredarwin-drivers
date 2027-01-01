@@ -1,8 +1,8 @@
 # puredarwin-drivers
 
-Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. The flake builds PureDarwin's kernel collection with them included. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change, and the Wi-Fi driver's files that follow OpenBSD's `bwfm` also keep its ISC notice.
+Out-of-tree drivers and patches for [PureDarwin](https://github.com/PureDarwin/PureDarwin), written for a MacBook Pro (15-inch, 2016), model `MacBookPro13,3`. PureDarwin now has all of the drivers, and this repository keeps a compositor patch, install scripts and the drivers' provenance notes. Everything is MIT licensed when possible; the patches keep the licence of the PureDarwin files they change.
 
-The code is AI-assisted (written with Claude), in a controlled way: the drivers are written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's provenance note lists what was read, and the work was tested step by step on the MacBook.
+The code is AI-assisted (written with Claude), in a controlled way: the drivers were written only from BSD and MIT licensed code, PureDarwin's own source, the MacBook's ACPI tables and what the hardware shows, never from GPL code or Apple's drivers. Each driver's provenance note lists what was read, and the work was tested step by step on the MacBook.
 
 ## What works
 
@@ -11,7 +11,7 @@ On that MacBook Pro, under PureDarwin:
 - The built-in keyboard, with the caps lock LED and the keyboard backlight. The Fn key does nothing.
 - The built-in trackpad: pointer, click, two-finger scroll, tap to click, and right click with a two-finger tap or click.
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
-- Wi-Fi on the Broadcom BCM43602: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP, which can come up by itself at each boot on a saved network (see [Wi-Fi](#wi-fi)).
+- Wi-Fi on the Broadcom BCM43602, with PureDarwin's `PDBwfm` driver: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP, which can come up by itself at each boot on a saved network (see [Wi-Fi](#wi-fi)).
 - The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor draws on the GPU, so a dragged window keeps up with the display's 60 Hz instead of moving at about 10 frames per second, and this repository's `neuswc` build adds a screensaver.
 
 Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
@@ -29,9 +29,9 @@ The keyboard and trackpad are Apple's SPI "topcase", behind the SPI controller o
 
 The Wi-Fi card is a Broadcom BCM43602 (PCI `14e4:43ba`) that runs its own firmware ("FullMAC"):
 
-- `kexts/BroadcomFullMAC`: loads the firmware and its NVRAM file, talks to the card over PCIe with Broadcom's "msgbuf" rings, and plugs into PureDarwin's `IO80211Family`, so `wifiutil` scans and joins networks through net80211 and frames reach the network stack as Ethernet.
+- ~~`kexts/BroadcomFullMAC`: loads the firmware and its NVRAM file, talks to the card over PCIe with Broadcom's "msgbuf" rings, and plugs into PureDarwin's `IO80211Family`, so `wifiutil` scans and joins networks through net80211 and frames reach the network stack as Ethernet.~~ Replaced by PureDarwin's `PDBwfm`, OpenBSD's `bwfm(4)` on `IO80211Family`: [PureDarwin#362](https://github.com/PureDarwin/PureDarwin/pull/362).
 
-`kexts/BroadcomFullMAC/PROVENANCE.md` says which sources were read and how the driver was written without GPL code, and `provenance/` keeps the same notes for the four drivers now in PureDarwin.
+`provenance/` says, for each of the four keyboard and trackpad drivers, which sources were read and how it was written without GPL code.
 
 ### Patches
 
@@ -55,7 +55,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `9db4ab68` and adds the Wi-Fi kext to PureDarwin's GPU kernel collection (`kc.gpu`). Other outputs: `kc-stock` is the same collection without any of this repository's changes, `kexts` every kext of the build, PureDarwin's and this repository's, as separate bundles, `firmware` the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)) and `neuswc` PureDarwin's compositor with the screensaver patch (see [Display](#display)).
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `d475298d`, and `kc` is PureDarwin's own GPU kernel collection (`kc.gpu`), with nothing added. Other outputs: `firmware` is the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)) and `neuswc` PureDarwin's compositor with the screensaver patch (see [Display](#display)).
 
 ## Install
 
@@ -65,7 +65,7 @@ nix build .#kc
 scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 ```
 
-The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead.
+The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead. It works on an installation whose system files are in the root partition itself, as in PureDarwin's image of `9db4ab68`. PureDarwin's images now keep them in a Nix store by default, where `scripts/install.sh` cannot replace the kernel collection or `neuswc`, and `scripts/install-firmware.sh` cannot add to the firmware folder.
 
 Four options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script. `--dns` makes name lookups use the DNS servers that DHCP hands out (see [DNS](#dns)).
 
@@ -78,14 +78,14 @@ scripts/install.sh --neuswc result-neuswc --neuswc-env result /dev/nvme0n1p3 /de
 
 ## Wi-Fi
 
-The card needs Broadcom's firmware and a board-specific NVRAM file in `/Library/Firmware/brcm/` on PureDarwin's root partition; neither is in this repository. `scripts/install-firmware.sh` copies the firmware from the flake's `firmware` output and the NVRAM file from a Linux installation on the same Mac (by default `/usr/lib/firmware/brcm/brcmfmac43602-pcie.txt`, or the path given as a third argument):
+The card needs Broadcom's firmware and a board-specific NVRAM file in `/Library/Firmware/brcm/` on PureDarwin's root partition; neither is in this repository. PureDarwin's images with Wi-Fi firmware have the first since [PureDarwin#362](https://github.com/PureDarwin/PureDarwin/pull/362), but not the second. Without the NVRAM file the card still joins networks, but only on 2.4 GHz, with a weaker signal and the firmware's default MAC address. `scripts/install-firmware.sh` copies the firmware from the flake's `firmware` output and the NVRAM file from a Linux installation on the same Mac (by default `/usr/lib/firmware/brcm/brcmfmac43602-pcie.txt`, or the path given as a third argument):
 
 ```bash
 nix build .#firmware -o result-firmware
 scripts/install-firmware.sh result-firmware /dev/nvme0n1p4
 ```
 
-`kexts/BroadcomFullMAC/PROVENANCE.md` says where the NVRAM file used on the MacBook came from. Then, in PureDarwin:
+The NVRAM file used on the MacBook was published for the MacBookPro13,3 by a third party (the `04-wifi-5ghz` folder of `saqibmahmood/macbookpro13-3-arch-linux-fixes`, based on community attachment 285753 to kernel bug 193121), with the Mac's Wi-Fi MAC address put in. Then, in PureDarwin:
 
 ```bash
 wifiutil on
@@ -105,8 +105,6 @@ With the service, Wi-Fi comes up at each boot with no command:
 - `configd` runs DHCP each time the link comes up.
 
 `wifiutil off` turns the radio off until the next boot, and `wifiutil leave` stops the autojoin job from rejoining until the next join or boot.
-
-The boot-arg `nygbcm=0` keeps the driver from starting, and `nygbcmdebug=1` makes it log its firmware commands, events, link changes, up to 20 frames each way per second, a line of counters every second, and any of its paths stuck for 3 seconds; with `nygbcmdebug=2` it also panics when one is stuck for 20 seconds, so the reason shows on screen.
 
 ## DNS
 
@@ -135,7 +133,7 @@ NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
 NEUSWC_LOG=/var/log/neuswc.log
 ```
 
-The flake's `neuswc` output is PureDarwin's compositor with a screensaver. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot. It starts the screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The backlight stays on, as PureDarwin's display driver cannot turn it off. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which in PureDarwin 2026.12 only the Snapdragon (msm) driver does, the cursor stays above it.
+The flake's `neuswc` output is PureDarwin's compositor with a screensaver. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot. It starts the screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The screensaver leaves the backlight on. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which PureDarwin's amdgpu does not, the cursor stays above it.
 
 To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. The desktop then stays on the firmware's framebuffer, whose only mode is 3360×2100, which the GPU scales down to the panel, so everything is tiny.
 
@@ -143,4 +141,4 @@ To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's
 
 ## Licence
 
-MIT, except two cases. Each patch changes a PureDarwin file and keeps that file's licence, named on the patch's first line. The files of `kexts/BroadcomFullMAC` that follow OpenBSD's `bwfm` are under MIT and ISC and carry `bwfm`'s notice. See `LICENSE`.
+MIT, except the patches: each changes a PureDarwin file and keeps that file's licence, named on the patch's first line. See `LICENSE`.
