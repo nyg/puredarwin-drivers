@@ -13,8 +13,52 @@ On that MacBook Pro, under PureDarwin:
 - Wired Ethernet through an ASIX AX88179A adapter (for example the one built into a USB-C hub) on the Thunderbolt 3 ports, using PureDarwin's USB CDC-NCM driver.
 - Wi-Fi on the Broadcom BCM43602, with PureDarwin's `PDBwfm` driver: scan, join WPA2-PSK networks with `wifiutil`, and an Ethernet-style link with DHCP, which can come up by itself at each boot on a saved network (see [Wi-Fi](#wi-fi)).
 - The Radeon Pro 450, driven by PureDarwin's amdgpu, and a readable desktop on the Retina display in a mode such as 1680×1050 that the GPU scales to the panel (see [Display](#display)). The compositor draws on the GPU, so a dragged window keeps up with the display's 60 Hz instead of moving at about 10 frames per second, and this repository's `neuswc` build adds a screensaver.
+- The screen's brightness, through the kernel's ACPI panel driver. The desktop image it was tested with has no control for it yet.
+- The battery level, and the internal SSD.
 
-Not working: Esc and the function keys, which are on the Touch Bar, as PureDarwin does not drive it.
+## What does not work
+
+Checked on 2027-01-01 on that MacBook Pro, with PureDarwin's kernel at `d475298d` and its desktop image of `9db4ab68`.
+
+| Part | What happens | Why, as far as known |
+| --- | --- | --- |
+| Touch Bar, with Esc and the function keys | Stays dark | PureDarwin has no driver for it (see [TODO.md](TODO.md)) |
+| Speakers and headphone jack | Silent, although the sound plays without an error | `RavynHDAudio` drives the Cirrus CS8409 as a plain HD Audio codec. PureDarwin has no code for that chip or for the codec and amplifiers behind it |
+| Microphone | No sound input exists | `RavynHDAudio` finds an input on the chip, but nothing calls its `setupInputStream`, so it publishes only an output |
+| Sound over HDMI and DisplayPort | No sound output exists | `RavynHDAudio` skips digital outputs, and the Radeon has no other |
+| Camera | No camera exists | It is on USB, as a standard video device, but `PDUSBVideo`, PureDarwin's driver for those, is missing from `nix/lib/kc-kexts.nix`, the list of drivers in the kernel collection. Whether it can drive this camera is not tested |
+| Bluetooth | `pdbluetoothd` waits for a controller | PureDarwin's only Bluetooth driver is for USB, and this Mac's controller is not on USB |
+| Radeon Pro 450, when text is shown during the boot | amdgpu fails to start, and the desktop draws in software or the kernel panics | See [below](#the-radeon-and-the-boot-text) |
+| Hardware cursor | `neuswc` draws the pointer itself | Not investigated |
+| Ethernet on a USB-C hub, after unplugging the hub | Does not come back until a restart | `PDUSBNCM` stays stuck while it is removed. Seen with an older version, not tried again |
+| Fn key | Does nothing | `PDAppleSPITopcase` does not handle it |
+
+Smaller problems:
+
+- PureDarwin mounts the volumes of a macOS on the same disk at each boot, with write access. See [below](#macos-volumes) to prevent it.
+- `diskutil unmount` fails on those volumes with `hdiutil: detach failed - no such image`. `umount` works.
+- `/var/log/argon.log` says `Bootstrap failed: 5: Input/output error` and that the session's LaunchAgents may not have loaded. They have: launchd had already loaded the only one, and `launchctl` reports the second attempt as an error.
+- Once, after a restart from PureDarwin, the Mac's firmware settings were reset, which removed the boot entries of the other systems. The cause is unknown.
+
+Not tested: sleep and closing the lid, turning the screen off (the GPU driver offers it), Touch ID, an external display, Thunderbolt devices, a card in the hub's card reader, and the Intel GPU.
+
+### The Radeon and the boot text
+
+With `-v`, `gopconsole=1` and `debug=0x218` in `EFI/BOOT/boot-args.txt`, as in PureDarwin's image, amdgpu failed to start in 5 boots out of 5 on 2027-01-01, although it had started with the same settings before, so it depends on timing. Without the first two, so with no text on the screen, it started in 2 out of 2. With the text but `debug=0x210`, which prints much less of it, it started in the only boot tried. To turn the text off, remove `-v` and set `gopconsole=0`. The kernel log still goes to `/var/log/dmesg-boot.0.txt`.
+
+The likely cause is that the text overwrites the GPU's page table. amdgpu reserves the memory of the firmware's framebuffer as if it began at the start of the video memory, but on this Mac it begins 3 MB later. amdgpu then puts its page table right after the part it reserved, which is still under rows 1872 to 1911 of the 2100 on the screen, and PureDarwin keeps drawing text there until amdgpu has started. The overwriting itself has not been observed.
+
+After such a failure the kernel can also panic in `smu7_powergate_vce`: amdgpu leaves the idle timer of its video encoder running, which then uses memory that the failed start has freed.
+
+### macOS volumes
+
+PureDarwin's `diskarbitrationd` reads `/etc/fstab`, so a line there for each volume keeps it unmounted:
+
+```
+UUID=<volume UUID> none apfs ro,noauto
+```
+
+`ioreg -l -w0 -r -c AppleAPFSVolume` shows the `FullName` and `UUID` of each volume.
 
 ## What is in the repository
 
