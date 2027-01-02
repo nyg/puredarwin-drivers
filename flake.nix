@@ -9,6 +9,11 @@
       pkgs = puredarwin.inputs.nixpkgs.legacyPackages.${system};
 
       pd = puredarwin.legacyPackages.${system}.pd.x86_64;
+
+      withScreensaver = neuswc: neuswc.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ./patches/neuswc-screensaver.patch ];
+        patchFlags = [ "-p4" ];
+      });
     in
     {
       packages.${system} = {
@@ -23,10 +28,11 @@
           fi
           cp ${pkgs.linux-firmware.src}/LICENSES/LICENCE.broadcom_bcm43xx* $fw/
         '';
-        neuswc = pd.neuswc.overrideAttrs (old: {
-          patches = (old.patches or [ ]) ++ [ ./patches/neuswc-screensaver.patch ];
-          patchFlags = [ "-p4" ];
-        });
+        neuswc = withScreensaver pd.neuswc;
+        system = (puredarwin.packages.${system}.image-wayland.override (old: {
+          extraPackages = assert builtins.elem pd.neuswcXwayland old.extraPackages;
+            map (p: if p == pd.neuswcXwayland then withScreensaver p else p) old.extraPackages;
+        })).system;
         default = self.packages.${system}.kc;
       };
 
