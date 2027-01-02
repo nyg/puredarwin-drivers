@@ -120,7 +120,28 @@ sudo pd-update check --from http://<build-machine>:8000 <store-path>
 sudo pd-update switch --from http://<build-machine>:8000 <store-path>
 ```
 
-`check` only says whether the system is there with good signatures, and how large it is. `switch` downloads what the Mac does not have yet, puts the new kernel on the EFI partition and makes the system the current one. Restart to get its kernel and its `neuswc`: the running desktop is left alone. Where the firmware has boot variables, PureDarwin tries a new system once and starts the previous one again if its kernel panics.
+`check` only says whether the system is there with good signatures, and how large it is. `switch` downloads the system, about 1 GB that unpacks to 3.4 GB, puts the new kernel on the EFI partition and makes the system the current one. Restart to get its kernel and its `neuswc`: the running desktop is left alone. Where the firmware has boot variables, PureDarwin tries a new system once and starts the previous one again if its kernel panics.
+
+Before that restart, see to the boot arguments, and after it to the boot order. The following is for a firmware with boot variables and comes from PureDarwin's [`install-boot.sh`](https://github.com/PureDarwin/PureDarwin/blob/d475298d49e98a2bcded2588d2fbe5bfbfacdb0a/nix/image/install-boot.sh); like the switch itself, it has not been tried on the MacBook Pro. The boot files go to the first EFI system partition of PureDarwin's disk, which may not be the one PureDarwin was started from: the new system's into `EFI/PureDarwin` and those of the system that was booted into `EFI/PureDarwin/previous`. `EFI/BOOT` keeps the system the disk was installed with.
+
+**Boot arguments.** Each switch or rollback writes a new `boot-args.txt` in both folders, from the defaults of each system and what was added or changed on the Mac. A default that was removed comes back. The workaround for the Radeon Pro 450 in [#25](https://github.com/nyg/puredarwin-drivers/issues/25) removes `-v` and sets `gopconsole=0`; afterwards `gopconsole=0` is still there and `-v` is back. The Radeon has not been tried with that pair, and with `-v` and `gopconsole=1` it did not start in five boots of five. So remove `-v` again before you restart, in PureDarwin. The first command prints the partition's device, such as `/dev/disk0s1`. Leave the other arguments as they are, `pd_system` and `pd_trial` above all.
+
+```bash
+sudo /usr/libexec/pdupdatehelper esp
+sudo mkdir -p /Volumes/ESP
+sudo /usr/libexec/pdupdatehelper mount <device> /Volumes/ESP
+sudo nano /Volumes/ESP/EFI/PureDarwin/boot-args.txt /Volumes/ESP/EFI/PureDarwin/previous/boot-args.txt
+sudo /usr/libexec/pdupdatehelper unmount /Volumes/ESP
+```
+
+**Boot order.** Each switch or rollback also puts two entries, "PureDarwin" and "PureDarwin previous", first in the firmware's boot order, adding them where they are missing, and makes the next restart start the new system. From then on the firmware starts PureDarwin ahead of a boot manager that chooses between Linux, macOS and PureDarwin. Keep a copy of the output of `efibootmgr -v` from Linux before the switch, as in [#33](https://github.com/nyg/puredarwin-drivers/issues/33). Once the new system has started, put the boot manager first again, in PureDarwin:
+
+```bash
+sudo pdbless list
+sudo pdbless order <entry>,<entry>,<entry>
+```
+
+`list` shows the entries in their present order, as `Boot0001` and so on. `order` takes their numbers, such as `0001`, and replaces the whole order, so name every entry to keep. In Linux, `sudo efibootmgr -o` does the same. Then start PureDarwin from the boot manager: each time the firmware itself starts the "PureDarwin" entry, PureDarwin puts that entry first again. The boot manager has to start `EFI/PureDarwin/BOOTX64.EFI`, because `EFI/BOOT/BOOTX64.EFI` still starts the system the disk was installed with.
 
 To go back to the system the Mac had before, run `sudo pd-update rollback` and restart. `pd-update list` shows the systems on the disk, and `sudo pd-update rollback <number>` goes to one of them. `sudo pd-update gc` removes all but the newest three and those still in use.
 
@@ -184,4 +205,4 @@ NEUSWC_LOG=/var/log/neuswc.log
 
 The flake's `neuswc` output is PureDarwin's compositor with a screensaver. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot. On an installation that keeps its system in a Nix store neither works: switch to the flake's `system` output instead, which has the same screensaver (see [On a Nix store system](#on-a-nix-store-system)). The compositor starts the screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The screensaver leaves the backlight on. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which PureDarwin's amdgpu does not, the cursor stays above it.
 
-To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. Once `pd-update` has switched the system on a firmware with boot variables, the file is `EFI/PureDarwin/boot-args.txt`, and later switches keep the change. The desktop then stays on the firmware's framebuffer. Its full mode, 3360×2100, is scaled down to the panel, so everything is tiny; the same `SWC_DISPLAY_MODE=1680x1050` picks its second mode, half the size each way.
+To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. Once `pd-update` has switched the system on a firmware with boot variables, the file is `EFI/PureDarwin/boot-args.txt`. Later switches keep an argument that was added or changed there, such as this one, but bring back a default that was removed (see [On a Nix store system](#on-a-nix-store-system)). The desktop then stays on the firmware's framebuffer. Its full mode, 3360×2100, is scaled down to the panel, so everything is tiny; the same `SWC_DISPLAY_MODE=1680x1050` picks its second mode, half the size each way.
