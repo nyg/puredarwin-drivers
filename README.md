@@ -124,7 +124,7 @@ sudo pd-update switch --from http://<build-machine>:8000 <store-path>
 
 `check` only says whether the system is there with good signatures, and how large it is. `switch` downloads what the Mac does not have yet, puts the new kernel on the EFI partition and makes the system the current one. Restart to get its kernel and its `neuswc`: the running desktop is left alone. Where the firmware has boot variables, PureDarwin tries a new system once and starts the previous one again if its kernel panics.
 
-To go back to the system the Mac had before, run `sudo pd-update rollback` and restart. `pd-update list` shows the systems on the disk, and `sudo pd-update rollback <number>` goes to one of them. `pd-update gc` deletes the older ones.
+To go back to the system the Mac had before, run `sudo pd-update rollback` and restart. `pd-update list` shows the systems on the disk, and `sudo pd-update rollback <number>` goes to one of them. `sudo pd-update gc` removes all but the newest three and those still in use.
 
 The system still follows PureDarwin's `unstable` stream, as its `wayland` image does. Nothing updates by itself, but a later `sudo pd-update switch` with no path moves to the stream's latest system, which has PureDarwin's own `neuswc` and no screensaver. It stops with a message if that system is already on the Mac as an older one; `sudo pd-update switch <store-path>` with its path, or the rollback, then goes back to it. To have the screensaver on a newer PureDarwin, move the commit in `flake.nix`, build `system` again and switch to the result.
 
