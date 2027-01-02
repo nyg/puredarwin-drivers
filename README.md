@@ -12,6 +12,7 @@ The code is AI-assisted (written with Claude), in a controlled way: the drivers 
 - [Not (yet) upstreamed](#not-yet-upstreamed)
 - [Build](#build)
 - [Install](#install)
+  - [On a Nix store system](#on-a-nix-store-system)
 - [Wi-Fi](#wi-fi)
 - [DNS](#dns)
 - [Keyboard backlight](#keyboard-backlight)
@@ -65,7 +66,7 @@ On `x86_64-linux` with Nix flakes enabled:
 nix build .#kc
 ```
 
-`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `d475298d`, and `kc` is PureDarwin's own GPU kernel collection (`kc.gpu`), with nothing added. Other outputs: `firmware` is the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)) and `neuswc` PureDarwin's compositor with the screensaver patch (see [Display](#display)).
+`result/` then holds `kernel` and `aux.kc`. The flake pins PureDarwin at commit `d475298d`, and `kc` is PureDarwin's own GPU kernel collection (`kc.gpu`), with nothing added. Other outputs: `firmware` is the BCM43602's firmware from `linux-firmware` with its licence (see [Wi-Fi](#wi-fi)), `neuswc` PureDarwin's compositor with the screensaver patch (see [Display](#display)), and `system` a whole PureDarwin system with that compositor (see [On a Nix store system](#on-a-nix-store-system)).
 
 ## Install
 
@@ -77,7 +78,7 @@ scripts/install.sh result /dev/nvme0n1p3 /dev/nvme0n1p4
 
 The arguments after the build are the EFI system partition PureDarwin boots from and its root partition; those device names are an example. The script mounts and writes to them with `sudo`, so check them with `lsblk` first. With a single argument after the build, it takes a disk image instead. It works on an installation whose system files are in the root partition itself, as in PureDarwin's image of `9db4ab68`.
 
-PureDarwin's images now keep their system files in a Nix store by default. There the kernel, `aux.kc` and `/bin/neuswc` belong to one system, which PureDarwin's `pd-update` replaces as a whole, so `scripts/install.sh` stops with a message before it changes anything, whatever its options. Such an installation gets a newer kernel collection with `pd-update switch`, run in PureDarwin; it cannot take this repository's `neuswc` build yet. `/etc/neuswc.env` is an ordinary file there too: edit it in PureDarwin (see [Display](#display)), and `pd-update` keeps your version. `scripts/install-firmware.sh` works on both kinds of installation (see [Wi-Fi](#wi-fi)).
+PureDarwin's images now keep their system files in a Nix store by default. There the kernel, `aux.kc` and `/bin/neuswc` belong to one system, which PureDarwin's `pd-update` replaces as a whole, so `scripts/install.sh` stops with a message before it changes anything, whatever its options. Such an installation gets a newer kernel collection with `pd-update switch`, run in PureDarwin, and this repository's compositor with the flake's `system` output (see [On a Nix store system](#on-a-nix-store-system)). `/etc/neuswc.env` is an ordinary file there too: edit it in PureDarwin (see [Display](#display)), and `pd-update` keeps your version. `scripts/install-firmware.sh` works on both kinds of installation (see [Wi-Fi](#wi-fi)).
 
 Four options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script. `--dns` makes name lookups use the DNS servers that DHCP hands out (see [DNS](#dns)).
 
@@ -87,6 +88,45 @@ scripts/install.sh --neuswc result-neuswc --neuswc-env result /dev/nvme0n1p3 /de
 ```
 
 `scripts/vm.sh <disk-image>` boots an image in QEMU with PureDarwin's own `kvm` app. The keyboard, trackpad and Thunderbolt parts do nothing in a VM.
+
+### On a Nix store system
+
+The flake's `system` output is the system of PureDarwin's `image-wayland` at the pinned commit, with the screensaver patch in its `neuswc`. That `neuswc` is the variant that runs X11 programs, which the separate `neuswc` output is not. The system contains everything `pd-update` replaces, the kernel and its drivers included, so switching to it also moves those to the pinned commit, which may be older than what the Mac runs. This has not been tried on the MacBook Pro, whose installation still has the older layout.
+
+`pd-update` refuses a system that is not signed by a key the Mac trusts, and with `--from` it accepts the key of PureDarwin's stream and those in `/etc/nix/nix.conf`. So make a key of your own, once, on the machine that builds:
+
+```bash
+(umask 077; nix key generate-secret --key-name puredarwin-drivers-1 > ~/puredarwin-drivers.key)
+nix key convert-secret-to-public < ~/puredarwin-drivers.key
+```
+
+Add the public key that the second command prints to the Mac's configuration, in PureDarwin. Root there then accepts any package signed with this key, so keep the secret one to yourself. `pd-update` keeps an edited `nix.conf`.
+
+```bash
+sudo sh -c 'echo "extra-trusted-public-keys = <public-key>" >> /etc/nix/nix.conf'
+```
+
+Build the system, copy it with all it needs into a signed store in the folder `~/puredarwin-store`, print its store path and serve the folder on the local network:
+
+```bash
+nix build .#system -o result-system
+nix copy --to "file://$HOME/puredarwin-store?secret-key=$HOME/puredarwin-drivers.key" ./result-system
+readlink -f result-system
+python3 -m http.server --directory ~/puredarwin-store 8000
+```
+
+PureDarwin's binary cache, `https://hydra.lab004.dev`, has most of the parts for the pinned commit, but not its kernel collection, so that is built here. The cache's public key is in PureDarwin's [`pd-update.conf`](https://github.com/PureDarwin/PureDarwin/blob/d475298d49e98a2bcded2588d2fbe5bfbfacdb0a/nix/pkgs/base/pd-update/pd-update.conf). Then, in PureDarwin, with the store path printed above:
+
+```bash
+sudo pd-update check --from http://<build-machine>:8000 <store-path>
+sudo pd-update switch --from http://<build-machine>:8000 <store-path>
+```
+
+`check` only says whether the system is there with good signatures, and how large it is. `switch` downloads what the Mac does not have yet, puts the new kernel on the EFI partition and makes the system the current one. Restart to get its kernel and its `neuswc`: the running desktop is left alone. Where the firmware has boot variables, PureDarwin tries a new system once and starts the previous one again if its kernel panics.
+
+To go back to the system the Mac had before, run `sudo pd-update rollback` and restart. `pd-update list` shows the systems on the disk, and `sudo pd-update rollback <number>` goes to one of them. `pd-update gc` deletes the older ones.
+
+The system still follows PureDarwin's `unstable` stream, as its `wayland` image does. Nothing updates by itself, but a later `sudo pd-update switch` with no path moves to the stream's latest system, which has PureDarwin's own `neuswc` and no screensaver. It stops with a message if that system is already on the Mac as an older one; `sudo pd-update switch <store-path>` with its path, or the rollback, then goes back to it. To have the screensaver on a newer PureDarwin, move the commit in `flake.nix`, build `system` again and switch to the result.
 
 ## Wi-Fi
 
@@ -148,6 +188,6 @@ NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050"
 NEUSWC_LOG=/var/log/neuswc.log
 ```
 
-The flake's `neuswc` output is PureDarwin's compositor with a screensaver. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot. It starts the screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The screensaver leaves the backlight on. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which PureDarwin's amdgpu does not, the cursor stays above it.
+The flake's `neuswc` output is PureDarwin's compositor with a screensaver. To use it, build it into `result-neuswc`, so that `result` keeps the kernel collection, and install it with `scripts/install.sh --neuswc result-neuswc` (see [Install](#install)), or copy `result-neuswc/bin/neuswc` over PureDarwin's `/bin/neuswc` yourself, keeping the old one, then restart the desktop or reboot. On an installation that keeps its system in a Nix store neither works: switch to the flake's `system` output instead, which has the same screensaver (see [On a Nix store system](#on-a-nix-store-system)). The compositor starts the screensaver after `SWC_SCREENSAVER` seconds without a key, click, pointer motion or scroll, 300 when the variable is not set: every screen turns black and the time drifts slowly across it in large grey digits. It redraws 10 times a second, and only where the clock moves: on the MacBook that is about 3 % of one CPU core. After `SWC_SCREENSAVER_BLANK` seconds without input, 1800 when not set, the clock goes too and the compositor draws nothing more. The first input ends the screensaver and goes no further, so the key or click that wakes the screen reaches no application. `SWC_SCREENSAVER=0` turns it off, `SWC_SCREENSAVER_BLANK=0` keeps the clock until input, and a blank delay no longer than the first one gives a black screen with no clock. Both go in the `NEUSWC_ENV` line, for example `NEUSWC_ENV="SWC_WAIT_HW_FB=60 SWC_DISPLAY_MODE=1680x1050 SWC_SCREENSAVER=600"`. The screensaver leaves the backlight on. Applications waiting to draw their next frame wait until the screensaver ends, as a hidden window does. The screensaver hides the cursor neuswc draws itself, as on the MacBook Pro; where the display driver shows a hardware cursor, which PureDarwin's amdgpu does not, the cursor stays above it.
 
-To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. The desktop then stays on the firmware's framebuffer. Its full mode, 3360×2100, is scaled down to the panel, so everything is tiny; the same `SWC_DISPLAY_MODE=1680x1050` picks its second mode, half the size each way.
+To turn amdgpu off, add `pdamdgpu=0` to `EFI/BOOT/boot-args.txt` on PureDarwin's EFI partition. Once `pd-update` has switched the system on a firmware with boot variables, the file is `EFI/PureDarwin/boot-args.txt`, and later switches keep the change. The desktop then stays on the firmware's framebuffer. Its full mode, 3360×2100, is scaled down to the panel, so everything is tiny; the same `SWC_DISPLAY_MODE=1680x1050` picks its second mode, half the size each way.
