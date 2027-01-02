@@ -13,7 +13,6 @@ The code is AI-assisted (written with Claude), in a controlled way: the drivers 
 - [Build](#build)
 - [Install](#install)
 - [Wi-Fi](#wi-fi)
-- [DNS](#dns)
 - [Keyboard backlight](#keyboard-backlight)
 - [Display](#display)
 
@@ -53,7 +52,6 @@ The patches changed PureDarwin's own drivers and its compositor:
 - [`patches/neuswc-screensaver.patch`](patches/neuswc-screensaver.patch): a screensaver in `neuswc`. After five minutes without input it turns every screen black, with the time in large grey digits drifting slowly across it, and after thirty minutes it stops drawing at all. The first key, click, motion or scroll ends it and reaches no application. This patch is not in the kernel collection: the flake's `neuswc` output builds the compositor with it (see [Display](#display)).
 - `scripts/install-firmware.sh`: adds the Wi-Fi card's NVRAM file, which is specific to this Mac and which PureDarwin's images do not have (see [Wi-Fi](#wi-fi)).
 - `scripts/install.sh --wifi-service`: gives the Wi-Fi interface the network service that PureDarwin's `configd` does not add to an existing configuration (see [Wi-Fi](#wi-fi)).
-- `scripts/install.sh --dns`: makes name lookups use the DNS servers that DHCP hands out (see [DNS](#dns)). It may not be needed any more: [#42](https://github.com/nyg/puredarwin-drivers/issues/42).
 
 ## Build
 
@@ -79,7 +77,7 @@ The arguments after the build are the EFI system partition PureDarwin boots from
 
 PureDarwin's images now keep their system files in a Nix store by default. There the kernel, `aux.kc` and `/bin/neuswc` belong to one system, which PureDarwin's `pd-update` replaces as a whole, so `scripts/install.sh` stops with a message before it changes anything, whatever its options. Such an installation gets a newer kernel collection with `pd-update switch`, run in PureDarwin; it cannot take this repository's `neuswc` build yet. `/etc/neuswc.env` is an ordinary file there too: edit it in PureDarwin (see [Display](#display)), and `pd-update` keeps your version. `scripts/install-firmware.sh` works on both kinds of installation (see [Wi-Fi](#wi-fi)).
 
-Four options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script. `--dns` makes name lookups use the DNS servers that DHCP hands out (see [DNS](#dns)).
+Three options go before the other arguments. `--neuswc` with a build of the flake's `neuswc` output also puts that compositor in `/bin/neuswc`, saving the old one with the other files. `--neuswc-env` writes `/etc/neuswc.env` where the root partition has none, with the two lines from [Display](#display) that make the desktop wait for amdgpu's framebuffer and draw at 1680×1050. It is meant for the MacBook Pro, not for a disk image run in QEMU, where no amdgpu framebuffer appears. When it writes the file, the backup folder gets an empty `neuswc.env.created`, a reminder to delete `/etc/neuswc.env` to undo the install. Without the option the script only says that the file is missing. Where the file exists, the script leaves it as it is and says which of those two settings it does not set. `--wifi-service` gives the Wi-Fi interface a network service in PureDarwin's network configuration, so that Wi-Fi comes up by itself at each boot (see [Wi-Fi](#wi-fi)). It needs `python3` on the machine that runs the script.
 
 ```bash
 nix build .#neuswc -o result-neuswc
@@ -124,10 +122,6 @@ With the service, Wi-Fi comes up at each boot with no command:
 - `configd` runs DHCP each time the link comes up.
 
 `wifiutil off` turns the radio off until the next boot, and `wifiutil leave` stops the autojoin job from rejoining until the next join or boot.
-
-## DNS
-
-PureDarwin's image writes `/etc/resolv.conf` once, with QEMU's `nameserver 10.0.2.3`, and `mdnsd`, which answers every name lookup, reads its DNS servers only from that file, when it starts and on SIGHUP. On any other network no lookup gets an answer, so no web page loads by name. `configd` writes the servers that DHCP hands out to `/var/run/resolv.conf`, which nothing reads. `scripts/install.sh --dns` makes `/etc/resolv.conf` a link to `/var/run/resolv.conf`, as on macOS, and adds a launchd job, `io.github.nyg.mdnsd-dns-reload`, that sends `mdnsd` a SIGHUP whenever `/var/run/resolv.conf` differs from the copy it kept at its last SIGHUP, or `mdnsd` has started since then. It compares contents rather than times because PureDarwin keeps file times in whole seconds. The job checks every 10 seconds, because PureDarwin's launchd does not start jobs on `WatchPaths`. `mdnsd` reads only IPv4 servers from the file, and on SIGHUP adds the servers it reads without dropping those it had, so a server that DHCP no longer hands out stays until `mdnsd` restarts. The script saves the old `/etc/resolv.conf` with the other backups; to undo, put it back and delete `/System/Library/LaunchDaemons/io.github.nyg.mdnsd-dns-reload.plist`.
 
 ## Keyboard backlight
 
